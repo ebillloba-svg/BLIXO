@@ -3,7 +3,7 @@
 Comparison against the capabilities that commercial and free 2D thermal bridge tools
 commonly offer, based on their public documentation.
 
-| Area | Capability | BSAXO 0.1 |
+| Area | Capability | Blixo 0.1 |
 |---|---|---|
 | Drawing | Rectangles, polygons, snapping, typed coordinates | ✅ |
 | Drawing | Corner editing, move, duplicate, draw order, undo/redo | ✅ |

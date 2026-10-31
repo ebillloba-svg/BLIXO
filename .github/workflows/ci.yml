@@ -28,4 +28,4 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: pytest -q
       - name: ISO 10211 validation
-        run: python -m bsaxo validate
+        run: python -m blixo validate

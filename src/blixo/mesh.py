@@ -13,7 +13,7 @@ Qhull (via scipy) so it needs no compiled code of its own:
 3. `refine()` splits the edges of triangles flagged by an error estimator
    and re-runs the quality loop, which gives smooth graded meshes.
 
-All coordinates are in the units of the input (BSAXO uses mm).
+All coordinates are in the units of the input (Blixo uses mm).
 """
 from __future__ import annotations
 

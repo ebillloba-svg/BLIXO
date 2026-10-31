@@ -1,13 +1,13 @@
-# BSAXO
+# Blixo
 
 **Open-source 2D thermal bridge and heat transfer analysis.**
 
-BSAXO calculates steady-state heat flow through building details such as wall junctions,
+Blixo calculates steady-state heat flow through building details such as wall junctions,
 balcony slabs, window frames and fixings. It gives you U-values, linear thermal
 transmittances (ψ), the temperature factor fRsi and the minimum surface temperature,
 with temperature, isotherm, heat-flux and infrared-style plots and a PDF report.
 
-![BSAXO](docs/screenshot.png)
+![Blixo](docs/screenshot.png)
 
 ## Features
 
@@ -27,28 +27,44 @@ with temperature, isotherm, heat-flux and infrared-style plots and a PDF report.
   temperatures. PDF report and CSV export.
 - **Validated**: matches EN ISO 10211 Annex C case 2 at all nine reference points within
   0.1 K and the reference heat flow of 9.5 W/m. Run it yourself from *Help → Run ISO 10211
-  validation* or `bsaxo validate`.
-- **Open**: plain JSON project files (`.bsx`), a command line for batch work and a Python API.
+  validation* or `blixo validate`.
+- **Open**: plain JSON project files (`.blx`), a command line for batch work and a Python API.
+
+## Working with manufacturer drawings (DXF)
+
+1. **File → Import DXF** (Ctrl+I). Pick the drawing and a **template** in the same dialog
+   (Normal, Empty Template, Window frames, Walls and junctions, or your own). Units are
+   read from the drawing, or chosen in the dialog.
+2. The drawing opens on the **Import** sheet. Block references are exploded, text and
+   dimensions are ignored. Hide layers you don't need in the **Layers** tab.
+3. **Convert to model** turns every closed area into a region: profile walls become solid
+   (by the template's layer table, else *Undefined material*), chambers become
+   *Unventilated air cavity*. Or, on the **Model** sheet, use the **fill tool** (A) to click
+   closed areas one by one.
+4. Paint the remaining red *Undefined material* regions with the **paint tool** (M), set
+   boundary conditions with the **boundary tool** (B) and press **F5**.
+5. **File → Save as template** stores your materials, boundary conditions and layer table
+   for the next project.
 
 ## Install
 
-**Windows:** download `BSAXO-x.y.z-setup.exe` from the Releases page (built automatically
+**Windows:** download `Blixo-x.y.z-setup.exe` from the Releases page (built automatically
 by GitHub Actions) and run it.
 
 **From source (any OS):**
 
 ```bash
 pip install -e .
-bsaxo-gui            # desktop application
-bsaxo validate       # ISO 10211 check
-bsaxo solve examples/balcony_slab.bsx --report balcony.pdf
+blixo-gui            # desktop application
+blixo validate       # ISO 10211 check
+blixo solve examples/balcony_slab.blx --report balcony.pdf
 ```
 
 ## Python API
 
 ```python
-from bsaxo.model import Project, Material, BoundaryCondition
-from bsaxo.analysis import analyse
+from blixo.model import Project, Material, BoundaryCondition
+from blixo.analysis import analyse
 
 p = Project(name="Wall")
 p.add_material(Material("Concrete", 2.3))
@@ -75,5 +91,5 @@ tests must keep passing.
 
 ## License
 
-MIT. BSAXO is an independent project written from scratch. It is not affiliated with, and
+MIT. Blixo is an independent project written from scratch. It is not affiliated with, and
 contains no code or assets from, any commercial thermal bridge program.

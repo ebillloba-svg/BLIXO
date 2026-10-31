@@ -22,13 +22,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .[dev]
       - name: Validate solver before packaging
-        run: python -m bsaxo validate
+        run: python -m blixo validate
       - name: Build application with PyInstaller
-        run: pyinstaller --noconfirm --clean packaging/bsaxo.spec
+        run: pyinstaller --noconfirm --clean packaging/blixo.spec
       - name: Smoke test the frozen app
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath dist\BSAXO\BSAXO.exe -ArgumentList "validate" -Wait -PassThru -NoNewWindow
+          $p = Start-Process -FilePath dist\Blixo\Blixo.exe -ArgumentList "validate" -Wait -PassThru -NoNewWindow
           if ($p.ExitCode -ne 0) { exit 1 }
       - name: Install Inno Setup
         shell: pwsh
@@ -37,14 +37,14 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
-          $version = (python -c "import bsaxo; print(bsaxo.__version__)")
+          $version = (python -c "import blixo; print(blixo.__version__)")
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging\installer.iss
       - uses: actions/upload-artifact@v4
         with:
-          name: BSAXO-windows-installer
-          path: dist/BSAXO-*-setup.exe
+          name: Blixo-windows-installer
+          path: dist/Blixo-*-setup.exe
       - name: Publish release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/BSAXO-*-setup.exe
+          files: dist/Blixo-*-setup.exe

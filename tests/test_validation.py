@@ -1,9 +1,9 @@
 import pytest
 
-from bsaxo.analysis import analyse
-from bsaxo.cavity import equivalent_conductivity
-from bsaxo.model import BoundaryCondition, Material, Project, PsiReference
-from bsaxo.validation import (ISO10211_CASE2_HEAT_FLOW, ISO10211_CASE2_POINTS, iso10211_case2,
+from blixo.analysis import analyse
+from blixo.cavity import equivalent_conductivity
+from blixo.model import BoundaryCondition, Material, Project, PsiReference
+from blixo.validation import (ISO10211_CASE2_HEAT_FLOW, ISO10211_CASE2_POINTS, iso10211_case2,
                               sinusoid_case)
 
 
@@ -70,7 +70,7 @@ def test_overlap_later_region_wins():
 
 def test_round_trip(tmp_path):
     p = iso10211_case2()
-    f = tmp_path / "case.bsx"
+    f = tmp_path / "case.blx"
     p.save(f)
     q = Project.load(f)
     assert q.to_dict() == p.to_dict()

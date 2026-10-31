@@ -1,10 +1,40 @@
 {
-  "format": "bsaxo",
+  "format": "blixo",
   "version": 1,
-  "name": "Balcony slab through insulated wall",
-  "description": "Externally insulated concrete wall with a cantilevered balcony slab.",
+  "name": "Normal",
+  "description": "",
   "author": "",
   "materials": [
+    {
+      "name": "Undefined material",
+      "conductivity": 1.0,
+      "conductivity_y": null,
+      "category": "Default",
+      "color": "#ff2020",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Placeholder: assign a real material before calculating"
+    },
+    {
+      "name": "Unventilated air cavity",
+      "conductivity": 0.025,
+      "conductivity_y": null,
+      "category": "Default",
+      "color": "#ffffff",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "cavity",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Equivalent conductivity per EN ISO 10077-2"
+    },
     {
       "name": "Concrete, reinforced (1% steel)",
       "conductivity": 2.3,
@@ -1121,213 +1151,9 @@
       "description": "Fixed temperature"
     }
   ],
-  "regions": [
-    {
-      "material": "Concrete, reinforced (1% steel)",
-      "points": [
-        [
-          0.0,
-          -1300.0
-        ],
-        [
-          200.0,
-          -1300.0
-        ],
-        [
-          200.0,
-          1500.0
-        ],
-        [
-          0.0,
-          1500.0
-        ]
-      ],
-      "name": "Wall"
-    },
-    {
-      "material": "Concrete, reinforced (1% steel)",
-      "points": [
-        [
-          -1200.0,
-          0.0
-        ],
-        [
-          1800.0,
-          0.0
-        ],
-        [
-          1800.0,
-          200.0
-        ],
-        [
-          -1200.0,
-          200.0
-        ]
-      ],
-      "name": "Slab"
-    },
-    {
-      "material": "EPS 035",
-      "points": [
-        [
-          200.0,
-          -1300.0
-        ],
-        [
-          360.0,
-          -1300.0
-        ],
-        [
-          360.0,
-          0.0
-        ],
-        [
-          200.0,
-          0.0
-        ]
-      ],
-      "name": "Insulation below"
-    },
-    {
-      "material": "EPS 035",
-      "points": [
-        [
-          200.0,
-          200.0
-        ],
-        [
-          360.0,
-          200.0
-        ],
-        [
-          360.0,
-          1500.0
-        ],
-        [
-          200.0,
-          1500.0
-        ]
-      ],
-      "name": "Insulation above"
-    }
-  ],
-  "assignments": [
-    {
-      "p1": [
-        0.0,
-        1500.0
-      ],
-      "p2": [
-        0.0,
-        200.0
-      ],
-      "bc": "Interior, horizontal flow (Rsi 0.13)",
-      "tag": "Interior"
-    },
-    {
-      "p1": [
-        0.0,
-        200.0
-      ],
-      "p2": [
-        -1200.0,
-        200.0
-      ],
-      "bc": "Interior, horizontal flow (Rsi 0.13)",
-      "tag": "Interior"
-    },
-    {
-      "p1": [
-        -1200.0,
-        0.0
-      ],
-      "p2": [
-        0.0,
-        0.0
-      ],
-      "bc": "Interior, horizontal flow (Rsi 0.13)",
-      "tag": "Interior"
-    },
-    {
-      "p1": [
-        0.0,
-        0.0
-      ],
-      "p2": [
-        0.0,
-        -1300.0
-      ],
-      "bc": "Interior, horizontal flow (Rsi 0.13)",
-      "tag": "Interior"
-    },
-    {
-      "p1": [
-        360.0,
-        -1300.0
-      ],
-      "p2": [
-        360.0,
-        0.0
-      ],
-      "bc": "Exterior (Rse 0.04)",
-      "tag": "Exterior"
-    },
-    {
-      "p1": [
-        360.0,
-        0.0
-      ],
-      "p2": [
-        1800.0,
-        0.0
-      ],
-      "bc": "Exterior (Rse 0.04)",
-      "tag": "Exterior"
-    },
-    {
-      "p1": [
-        1800.0,
-        0.0
-      ],
-      "p2": [
-        1800.0,
-        200.0
-      ],
-      "bc": "Exterior (Rse 0.04)",
-      "tag": "Exterior"
-    },
-    {
-      "p1": [
-        1800.0,
-        200.0
-      ],
-      "p2": [
-        360.0,
-        200.0
-      ],
-      "bc": "Exterior (Rse 0.04)",
-      "tag": "Exterior"
-    },
-    {
-      "p1": [
-        360.0,
-        200.0
-      ],
-      "p2": [
-        360.0,
-        1500.0
-      ],
-      "bc": "Exterior (Rse 0.04)",
-      "tag": "Exterior"
-    }
-  ],
-  "psi_references": [
-    {
-      "name": "Wall (external dimension)",
-      "u_value": 0.2071,
-      "length": 3000.0
-    }
-  ],
+  "regions": [],
+  "assignments": [],
+  "psi_references": [],
   "mesh": {
     "max_size": 0.0,
     "min_angle": 25.0,
@@ -1336,5 +1162,8 @@
     "tolerance": 0.001,
     "max_nodes": 60000
   },
-  "delta_t": null
+  "delta_t": null,
+  "import_lines": [],
+  "import_source": "",
+  "layer_materials": {}
 }

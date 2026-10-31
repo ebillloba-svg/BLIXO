@@ -1,0 +1,1377 @@
+{
+  "format": "blixo",
+  "version": 1,
+  "name": "Balcony slab through insulated wall (thermal break)",
+  "description": "Externally insulated concrete wall with a cantilevered balcony slab.",
+  "author": "",
+  "materials": [
+    {
+      "name": "Concrete, reinforced (1% steel)",
+      "conductivity": 2.3,
+      "conductivity_y": null,
+      "category": "Concrete",
+      "color": "#9e9e9e",
+      "emissivity": 0.9,
+      "density": 2300,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Concrete, reinforced (2% steel)",
+      "conductivity": 2.5,
+      "conductivity_y": null,
+      "category": "Concrete",
+      "color": "#8f8f8f",
+      "emissivity": 0.9,
+      "density": 2400,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Concrete, normal 2200",
+      "conductivity": 1.65,
+      "conductivity_y": null,
+      "category": "Concrete",
+      "color": "#a8a8a8",
+      "emissivity": 0.9,
+      "density": 2200,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Concrete, medium density 1800",
+      "conductivity": 1.15,
+      "conductivity_y": null,
+      "category": "Concrete",
+      "color": "#b4b4b4",
+      "emissivity": 0.9,
+      "density": 1800,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Lightweight concrete 1200",
+      "conductivity": 0.44,
+      "conductivity_y": null,
+      "category": "Concrete",
+      "color": "#c2c2b8",
+      "emissivity": 0.9,
+      "density": 1200,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Aerated concrete 500",
+      "conductivity": 0.14,
+      "conductivity_y": null,
+      "category": "Masonry",
+      "color": "#e0dccc",
+      "emissivity": 0.9,
+      "density": 500,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Aerated concrete 600",
+      "conductivity": 0.16,
+      "conductivity_y": null,
+      "category": "Masonry",
+      "color": "#dcd8c6",
+      "emissivity": 0.9,
+      "density": 600,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Clay brick, solid 1800",
+      "conductivity": 0.8,
+      "conductivity_y": null,
+      "category": "Masonry",
+      "color": "#b5552e",
+      "emissivity": 0.9,
+      "density": 1800,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Clay brick, perforated 1200",
+      "conductivity": 0.5,
+      "conductivity_y": null,
+      "category": "Masonry",
+      "color": "#c46a40",
+      "emissivity": 0.9,
+      "density": 1200,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Calcium silicate brick 1800",
+      "conductivity": 1.0,
+      "conductivity_y": null,
+      "category": "Masonry",
+      "color": "#d8d2c4",
+      "emissivity": 0.9,
+      "density": 1800,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Concrete block, hollow 1400",
+      "conductivity": 0.65,
+      "conductivity_y": null,
+      "category": "Masonry",
+      "color": "#a9a9a0",
+      "emissivity": 0.9,
+      "density": 1400,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Natural stone, granite",
+      "conductivity": 2.8,
+      "conductivity_y": null,
+      "category": "Masonry",
+      "color": "#7e7a78",
+      "emissivity": 0.9,
+      "density": 2600,
+      "specific_heat": 800,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Natural stone, limestone",
+      "conductivity": 1.7,
+      "conductivity_y": null,
+      "category": "Masonry",
+      "color": "#cfc7a8",
+      "emissivity": 0.9,
+      "density": 2200,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Cement screed",
+      "conductivity": 1.4,
+      "conductivity_y": null,
+      "category": "Finishes",
+      "color": "#bdbdb2",
+      "emissivity": 0.9,
+      "density": 2000,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Cement plaster",
+      "conductivity": 1.0,
+      "conductivity_y": null,
+      "category": "Finishes",
+      "color": "#d6d2c8",
+      "emissivity": 0.9,
+      "density": 1800,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Gypsum plaster",
+      "conductivity": 0.4,
+      "conductivity_y": null,
+      "category": "Finishes",
+      "color": "#ece9e2",
+      "emissivity": 0.9,
+      "density": 1000,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Gypsum plasterboard",
+      "conductivity": 0.25,
+      "conductivity_y": null,
+      "category": "Finishes",
+      "color": "#f2efe8",
+      "emissivity": 0.9,
+      "density": 900,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Fibre cement board",
+      "conductivity": 0.35,
+      "conductivity_y": null,
+      "category": "Finishes",
+      "color": "#c9cbc9",
+      "emissivity": 0.9,
+      "density": 1400,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Ceramic tiles",
+      "conductivity": 1.3,
+      "conductivity_y": null,
+      "category": "Finishes",
+      "color": "#d9cbb0",
+      "emissivity": 0.9,
+      "density": 2300,
+      "specific_heat": 840,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Asphalt / bitumen",
+      "conductivity": 0.17,
+      "conductivity_y": null,
+      "category": "Finishes",
+      "color": "#3a3a3a",
+      "emissivity": 0.9,
+      "density": 1100,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Bitumen membrane",
+      "conductivity": 0.23,
+      "conductivity_y": null,
+      "category": "Membranes",
+      "color": "#2e2e2e",
+      "emissivity": 0.9,
+      "density": 1100,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "PE vapour barrier",
+      "conductivity": 0.33,
+      "conductivity_y": null,
+      "category": "Membranes",
+      "color": "#4f6f8f",
+      "emissivity": 0.9,
+      "density": 980,
+      "specific_heat": 1800,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Mineral wool 035",
+      "conductivity": 0.035,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#f3e38a",
+      "emissivity": 0.9,
+      "density": 30,
+      "specific_heat": 1030,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Mineral wool 040",
+      "conductivity": 0.04,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#f2df7c",
+      "emissivity": 0.9,
+      "density": 25,
+      "specific_heat": 1030,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Glass wool 032",
+      "conductivity": 0.032,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#f6e99a",
+      "emissivity": 0.9,
+      "density": 20,
+      "specific_heat": 1030,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "EPS 035",
+      "conductivity": 0.035,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#f6f6f6",
+      "emissivity": 0.9,
+      "density": 20,
+      "specific_heat": 1450,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "EPS graphite 031",
+      "conductivity": 0.031,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#b9bcc4",
+      "emissivity": 0.9,
+      "density": 18,
+      "specific_heat": 1450,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "XPS 035",
+      "conductivity": 0.035,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#9fd0f0",
+      "emissivity": 0.9,
+      "density": 35,
+      "specific_heat": 1450,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "PIR / PUR 023",
+      "conductivity": 0.023,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#f2d29b",
+      "emissivity": 0.9,
+      "density": 32,
+      "specific_heat": 1400,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Phenolic foam 021",
+      "conductivity": 0.021,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#f5c2a0",
+      "emissivity": 0.9,
+      "density": 40,
+      "specific_heat": 1400,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Wood fibre insulation 040",
+      "conductivity": 0.04,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#c8a46c",
+      "emissivity": 0.9,
+      "density": 160,
+      "specific_heat": 2100,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Cellular glass 040",
+      "conductivity": 0.04,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#4b4b4b",
+      "emissivity": 0.9,
+      "density": 120,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Vacuum insulation panel 007",
+      "conductivity": 0.007,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#d0e8d0",
+      "emissivity": 0.9,
+      "density": 200,
+      "specific_heat": 800,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Aerogel blanket 015",
+      "conductivity": 0.015,
+      "conductivity_y": null,
+      "category": "Insulation",
+      "color": "#e8eef8",
+      "emissivity": 0.9,
+      "density": 150,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Softwood",
+      "conductivity": 0.13,
+      "conductivity_y": null,
+      "category": "Timber",
+      "color": "#d9a75c",
+      "emissivity": 0.9,
+      "density": 500,
+      "specific_heat": 1600,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Hardwood",
+      "conductivity": 0.18,
+      "conductivity_y": null,
+      "category": "Timber",
+      "color": "#a0682e",
+      "emissivity": 0.9,
+      "density": 700,
+      "specific_heat": 1600,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Plywood",
+      "conductivity": 0.13,
+      "conductivity_y": null,
+      "category": "Timber",
+      "color": "#d2a466",
+      "emissivity": 0.9,
+      "density": 500,
+      "specific_heat": 1600,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "OSB",
+      "conductivity": 0.13,
+      "conductivity_y": null,
+      "category": "Timber",
+      "color": "#cf9f5a",
+      "emissivity": 0.9,
+      "density": 650,
+      "specific_heat": 1700,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Particle board",
+      "conductivity": 0.14,
+      "conductivity_y": null,
+      "category": "Timber",
+      "color": "#c9a87a",
+      "emissivity": 0.9,
+      "density": 600,
+      "specific_heat": 1700,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Aluminium alloy",
+      "conductivity": 160.0,
+      "conductivity_y": null,
+      "category": "Metals",
+      "color": "#c0c8d0",
+      "emissivity": 0.9,
+      "density": 2800,
+      "specific_heat": 880,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Aluminium, pure",
+      "conductivity": 230.0,
+      "conductivity_y": null,
+      "category": "Metals",
+      "color": "#d0d8e0",
+      "emissivity": 0.9,
+      "density": 2700,
+      "specific_heat": 880,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Steel",
+      "conductivity": 50.0,
+      "conductivity_y": null,
+      "category": "Metals",
+      "color": "#6f7a86",
+      "emissivity": 0.9,
+      "density": 7800,
+      "specific_heat": 450,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Stainless steel",
+      "conductivity": 17.0,
+      "conductivity_y": null,
+      "category": "Metals",
+      "color": "#9aa3ad",
+      "emissivity": 0.9,
+      "density": 7900,
+      "specific_heat": 500,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Copper",
+      "conductivity": 380.0,
+      "conductivity_y": null,
+      "category": "Metals",
+      "color": "#c87533",
+      "emissivity": 0.9,
+      "density": 8900,
+      "specific_heat": 380,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Zinc",
+      "conductivity": 110.0,
+      "conductivity_y": null,
+      "category": "Metals",
+      "color": "#a7b0b5",
+      "emissivity": 0.9,
+      "density": 7200,
+      "specific_heat": 380,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Lead",
+      "conductivity": 35.0,
+      "conductivity_y": null,
+      "category": "Metals",
+      "color": "#6a6e72",
+      "emissivity": 0.9,
+      "density": 11300,
+      "specific_heat": 130,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "PVC-U (rigid)",
+      "conductivity": 0.17,
+      "conductivity_y": null,
+      "category": "Plastics",
+      "color": "#f4f4f0",
+      "emissivity": 0.9,
+      "density": 1390,
+      "specific_heat": 900,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Polyamide 6.6 with 25% glass fibre",
+      "conductivity": 0.3,
+      "conductivity_y": null,
+      "category": "Plastics",
+      "color": "#5a5a5a",
+      "emissivity": 0.9,
+      "density": 1450,
+      "specific_heat": 1600,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Polyamide 6.6",
+      "conductivity": 0.25,
+      "conductivity_y": null,
+      "category": "Plastics",
+      "color": "#606060",
+      "emissivity": 0.9,
+      "density": 1150,
+      "specific_heat": 1600,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Polyurethane (rigid)",
+      "conductivity": 0.25,
+      "conductivity_y": null,
+      "category": "Plastics",
+      "color": "#e0c070",
+      "emissivity": 0.9,
+      "density": 1200,
+      "specific_heat": 1800,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "EPDM",
+      "conductivity": 0.25,
+      "conductivity_y": null,
+      "category": "Seals",
+      "color": "#202020",
+      "emissivity": 0.9,
+      "density": 1150,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Silicone, pure",
+      "conductivity": 0.35,
+      "conductivity_y": null,
+      "category": "Seals",
+      "color": "#c8d0d8",
+      "emissivity": 0.9,
+      "density": 1200,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Polysulfide",
+      "conductivity": 0.4,
+      "conductivity_y": null,
+      "category": "Seals",
+      "color": "#303038",
+      "emissivity": 0.9,
+      "density": 1700,
+      "specific_heat": 1200,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Butyl (polyisobutylene)",
+      "conductivity": 0.24,
+      "conductivity_y": null,
+      "category": "Seals",
+      "color": "#1c1c1c",
+      "emissivity": 0.9,
+      "density": 1200,
+      "specific_heat": 1400,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Polyethylene foam",
+      "conductivity": 0.05,
+      "conductivity_y": null,
+      "category": "Seals",
+      "color": "#e8e8f8",
+      "emissivity": 0.9,
+      "density": 70,
+      "specific_heat": 2300,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Desiccant (molecular sieve)",
+      "conductivity": 0.1,
+      "conductivity_y": null,
+      "category": "Glazing",
+      "color": "#e0d0b0",
+      "emissivity": 0.9,
+      "density": 720,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Soda lime glass",
+      "conductivity": 1.0,
+      "conductivity_y": null,
+      "category": "Glazing",
+      "color": "#a8d8e8",
+      "emissivity": 0.9,
+      "density": 2500,
+      "specific_heat": 750,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Warm-edge spacer (generic)",
+      "conductivity": 0.3,
+      "conductivity_y": null,
+      "category": "Glazing",
+      "color": "#707090",
+      "emissivity": 0.9,
+      "density": 1500,
+      "specific_heat": 1000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Soil, clay or silt",
+      "conductivity": 1.5,
+      "conductivity_y": null,
+      "category": "Ground",
+      "color": "#8a6a48",
+      "emissivity": 0.9,
+      "density": 1500,
+      "specific_heat": 2000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Soil, sand or gravel",
+      "conductivity": 2.0,
+      "conductivity_y": null,
+      "category": "Ground",
+      "color": "#b49a6a",
+      "emissivity": 0.9,
+      "density": 1950,
+      "specific_heat": 1050,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Water (liquid, 10 C)",
+      "conductivity": 0.6,
+      "conductivity_y": null,
+      "category": "Misc",
+      "color": "#4a90d0",
+      "emissivity": 0.9,
+      "density": 1000,
+      "specific_heat": 4190,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Ice (0 C)",
+      "conductivity": 2.3,
+      "conductivity_y": null,
+      "category": "Misc",
+      "color": "#d0f0ff",
+      "emissivity": 0.9,
+      "density": 900,
+      "specific_heat": 2000,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Still air (solid equivalent)",
+      "conductivity": 0.025,
+      "conductivity_y": null,
+      "category": "Misc",
+      "color": "#ffffff",
+      "emissivity": 0.9,
+      "density": 1.23,
+      "specific_heat": 1008,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Generic (ISO 10456 type value)"
+    },
+    {
+      "name": "Air cavity, unventilated (horizontal flow)",
+      "conductivity": 0.025,
+      "conductivity_y": null,
+      "category": "Cavities",
+      "color": "#eaf6ff",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "cavity",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Equivalent conductivity per EN ISO 10077-2 / EN ISO 6946"
+    },
+    {
+      "name": "Air cavity, unventilated (upward flow)",
+      "conductivity": 0.025,
+      "conductivity_y": null,
+      "category": "Cavities",
+      "color": "#eaf6ff",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "cavity",
+      "cavity_direction": "up",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Equivalent conductivity per EN ISO 10077-2 / EN ISO 6946"
+    },
+    {
+      "name": "Air cavity, unventilated (downward flow)",
+      "conductivity": 0.025,
+      "conductivity_y": null,
+      "category": "Cavities",
+      "color": "#eaf6ff",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "cavity",
+      "cavity_direction": "down",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Equivalent conductivity per EN ISO 10077-2 / EN ISO 6946"
+    },
+    {
+      "name": "Air cavity, slightly ventilated",
+      "conductivity": 0.025,
+      "conductivity_y": null,
+      "category": "Cavities",
+      "color": "#eaf6ff",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "cavity",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "slightly",
+      "cavity_emissivity_2": 0.9,
+      "source": "Equivalent conductivity per EN ISO 10077-2 / EN ISO 6946"
+    },
+    {
+      "name": "Thermal break (equivalent)",
+      "conductivity": 0.12,
+      "conductivity_y": null,
+      "category": "Products",
+      "color": "#7fc97f",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": ""
+    }
+  ],
+  "boundary_conditions": [
+    {
+      "name": "Adiabatic",
+      "kind": "adiabatic",
+      "temperature": 20.0,
+      "resistance": 0.13,
+      "heat_flux": 0.0,
+      "color": "#808080",
+      "description": "No heat flow (symmetry or cut plane)"
+    },
+    {
+      "name": "Interior, horizontal flow (Rsi 0.13)",
+      "kind": "robin",
+      "temperature": 20.0,
+      "resistance": 0.13,
+      "heat_flux": 0.0,
+      "color": "#e04030",
+      "description": "EN ISO 6946 interior, walls"
+    },
+    {
+      "name": "Interior, upward flow (Rsi 0.10)",
+      "kind": "robin",
+      "temperature": 20.0,
+      "resistance": 0.1,
+      "heat_flux": 0.0,
+      "color": "#f06030",
+      "description": "EN ISO 6946 interior, ceilings/roofs"
+    },
+    {
+      "name": "Interior, downward flow (Rsi 0.17)",
+      "kind": "robin",
+      "temperature": 20.0,
+      "resistance": 0.17,
+      "heat_flux": 0.0,
+      "color": "#c03020",
+      "description": "EN ISO 6946 interior, floors"
+    },
+    {
+      "name": "Interior, condensation check (Rsi 0.25)",
+      "kind": "robin",
+      "temperature": 20.0,
+      "resistance": 0.25,
+      "heat_flux": 0.0,
+      "color": "#ff7a50",
+      "description": "EN ISO 13788 for fRsi / surface temperature"
+    },
+    {
+      "name": "Interior, frame normal (Rsi 0.13)",
+      "kind": "robin",
+      "temperature": 20.0,
+      "resistance": 0.13,
+      "heat_flux": 0.0,
+      "color": "#e05a60",
+      "description": "EN ISO 10077-2 interior"
+    },
+    {
+      "name": "Interior, frame reduced (Rsi 0.20)",
+      "kind": "robin",
+      "temperature": 20.0,
+      "resistance": 0.2,
+      "heat_flux": 0.0,
+      "color": "#d07080",
+      "description": "EN ISO 10077-2 interior, edges/corners"
+    },
+    {
+      "name": "Exterior (Rse 0.04)",
+      "kind": "robin",
+      "temperature": 0.0,
+      "resistance": 0.04,
+      "heat_flux": 0.0,
+      "color": "#3060e0",
+      "description": "EN ISO 6946 exterior"
+    },
+    {
+      "name": "Exterior, ventilated cladding (Rse 0.13)",
+      "kind": "robin",
+      "temperature": 0.0,
+      "resistance": 0.13,
+      "heat_flux": 0.0,
+      "color": "#5080e0",
+      "description": "Behind well ventilated layer"
+    },
+    {
+      "name": "Exterior, cold (-10 C, Rse 0.04)",
+      "kind": "robin",
+      "temperature": -10.0,
+      "resistance": 0.04,
+      "heat_flux": 0.0,
+      "color": "#2040b0",
+      "description": "Design winter condition"
+    },
+    {
+      "name": "Unheated space (Rsi 0.13, 5 C)",
+      "kind": "robin",
+      "temperature": 5.0,
+      "resistance": 0.13,
+      "heat_flux": 0.0,
+      "color": "#40a0a0",
+      "description": "Garage, attic or similar"
+    },
+    {
+      "name": "Ground contact (10 C, R 0)",
+      "kind": "temperature",
+      "temperature": 10.0,
+      "resistance": 0.13,
+      "heat_flux": 0.0,
+      "color": "#806040",
+      "description": "Fixed temperature"
+    }
+  ],
+  "regions": [
+    {
+      "material": "Concrete, reinforced (1% steel)",
+      "points": [
+        [
+          0.0,
+          -1300.0
+        ],
+        [
+          200.0,
+          -1300.0
+        ],
+        [
+          200.0,
+          1500.0
+        ],
+        [
+          0.0,
+          1500.0
+        ]
+      ],
+      "name": "Wall"
+    },
+    {
+      "material": "Concrete, reinforced (1% steel)",
+      "points": [
+        [
+          -1200.0,
+          0.0
+        ],
+        [
+          1800.0,
+          0.0
+        ],
+        [
+          1800.0,
+          200.0
+        ],
+        [
+          -1200.0,
+          200.0
+        ]
+      ],
+      "name": "Slab"
+    },
+    {
+      "material": "EPS 035",
+      "points": [
+        [
+          200.0,
+          -1300.0
+        ],
+        [
+          360.0,
+          -1300.0
+        ],
+        [
+          360.0,
+          0.0
+        ],
+        [
+          200.0,
+          0.0
+        ]
+      ],
+      "name": "Insulation below"
+    },
+    {
+      "material": "EPS 035",
+      "points": [
+        [
+          200.0,
+          200.0
+        ],
+        [
+          360.0,
+          200.0
+        ],
+        [
+          360.0,
+          1500.0
+        ],
+        [
+          200.0,
+          1500.0
+        ]
+      ],
+      "name": "Insulation above"
+    },
+    {
+      "material": "Thermal break (equivalent)",
+      "points": [
+        [
+          200.0,
+          0.0
+        ],
+        [
+          360.0,
+          0.0
+        ],
+        [
+          360.0,
+          200.0
+        ],
+        [
+          200.0,
+          200.0
+        ]
+      ],
+      "name": "Thermal break"
+    }
+  ],
+  "assignments": [
+    {
+      "p1": [
+        0.0,
+        1500.0
+      ],
+      "p2": [
+        0.0,
+        200.0
+      ],
+      "bc": "Interior, horizontal flow (Rsi 0.13)",
+      "tag": "Interior"
+    },
+    {
+      "p1": [
+        0.0,
+        200.0
+      ],
+      "p2": [
+        -1200.0,
+        200.0
+      ],
+      "bc": "Interior, horizontal flow (Rsi 0.13)",
+      "tag": "Interior"
+    },
+    {
+      "p1": [
+        -1200.0,
+        0.0
+      ],
+      "p2": [
+        0.0,
+        0.0
+      ],
+      "bc": "Interior, horizontal flow (Rsi 0.13)",
+      "tag": "Interior"
+    },
+    {
+      "p1": [
+        0.0,
+        0.0
+      ],
+      "p2": [
+        0.0,
+        -1300.0
+      ],
+      "bc": "Interior, horizontal flow (Rsi 0.13)",
+      "tag": "Interior"
+    },
+    {
+      "p1": [
+        360.0,
+        -1300.0
+      ],
+      "p2": [
+        360.0,
+        0.0
+      ],
+      "bc": "Exterior (Rse 0.04)",
+      "tag": "Exterior"
+    },
+    {
+      "p1": [
+        360.0,
+        0.0
+      ],
+      "p2": [
+        1800.0,
+        0.0
+      ],
+      "bc": "Exterior (Rse 0.04)",
+      "tag": "Exterior"
+    },
+    {
+      "p1": [
+        1800.0,
+        0.0
+      ],
+      "p2": [
+        1800.0,
+        200.0
+      ],
+      "bc": "Exterior (Rse 0.04)",
+      "tag": "Exterior"
+    },
+    {
+      "p1": [
+        1800.0,
+        200.0
+      ],
+      "p2": [
+        360.0,
+        200.0
+      ],
+      "bc": "Exterior (Rse 0.04)",
+      "tag": "Exterior"
+    },
+    {
+      "p1": [
+        360.0,
+        200.0
+      ],
+      "p2": [
+        360.0,
+        1500.0
+      ],
+      "bc": "Exterior (Rse 0.04)",
+      "tag": "Exterior"
+    }
+  ],
+  "psi_references": [
+    {
+      "name": "Wall (external dimension)",
+      "u_value": 0.2071,
+      "length": 3000.0
+    }
+  ],
+  "mesh": {
+    "max_size": 0.0,
+    "min_angle": 25.0,
+    "adaptive": true,
+    "max_iterations": 12,
+    "tolerance": 0.001,
+    "max_nodes": 60000
+  },
+  "delta_t": null
+}

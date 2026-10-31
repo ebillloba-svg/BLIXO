@@ -1,4 +1,4 @@
-# PyInstaller spec for BSAXO. Build with:  pyinstaller packaging/bsaxo.spec
+# PyInstaller spec for Blixo. Build with:  pyinstaller packaging/blixo.spec
 from pathlib import Path
 
 root = Path(SPECPATH).parent
@@ -6,12 +6,12 @@ root = Path(SPECPATH).parent
 a = Analysis(
     [str(root / "packaging" / "launcher.py")],
     pathex=[str(root / "src")],
-    datas=[(str(root / "src" / "bsaxo" / "data"), "bsaxo/data"),
+    datas=[(str(root / "src" / "blixo" / "data"), "blixo/data"),
            (str(root / "examples"), "examples")],
     hiddenimports=["matplotlib.backends.backend_qtagg", "matplotlib.backends.backend_pdf",
                    "scipy.sparse.linalg", "scipy.spatial"],
     excludes=["tkinter", "PyQt5", "PyQt6", "IPython", "pytest",
-              # Qt modules BSAXO does not use (keeps the installer small)
+              # Qt modules Blixo does not use (keeps the installer small)
               "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebEngineQuick",
               "PySide6.QtWebChannel", "PySide6.QtQuick", "PySide6.QtQuick3D", "PySide6.QtQml",
               "PySide6.QtQuickWidgets", "PySide6.Qt3DCore", "PySide6.Qt3DRender", "PySide6.QtMultimedia",
@@ -25,9 +25,9 @@ pyz = PYZ(a.pure)
 exe = EXE(
     pyz, a.scripts, [],
     exclude_binaries=True,
-    name="BSAXO",
-    icon=str(root / "packaging" / "bsaxo.ico"),
+    name="Blixo",
+    icon=str(root / "packaging" / "blixo.ico"),
     console=False,
     version=None,
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="BSAXO")
+coll = COLLECT(exe, a.binaries, a.datas, name="Blixo")

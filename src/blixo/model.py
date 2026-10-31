@@ -1,7 +1,7 @@
-"""Project data model for BSAXO.
+"""Project data model for Blixo.
 
 All geometry is stored in millimetres (what people draw in). The solver
-converts to metres. A project file (.bsx) is plain JSON so it diffs well
+converts to metres. A project file (.blx) is plain JSON so it diffs well
 and can be produced by other tools.
 """
 from __future__ import annotations
@@ -67,9 +67,13 @@ class Region:
     material: str
     points: list  # [[x, y], ...] in mm, closed implicitly
     name: str = ""
+    holes: list = field(default_factory=list)  # inner outlines left empty
 
     def as_tuples(self):
         return [(float(x), float(y)) for x, y in self.points]
+
+    def holes_as_tuples(self):
+        return [[(float(x), float(y)) for x, y in h] for h in self.holes]
 
 
 @dataclass
@@ -112,6 +116,11 @@ class Project:
     mesh: MeshSettings = field(default_factory=MeshSettings)
     # Explicit delta-T for U/psi; None derives it from the boundary conditions.
     delta_t: Optional[float] = None
+    # Imported CAD linework: [{"layer": str, "points": [[x, y], ...]}] in mm
+    import_lines: list = field(default_factory=list)
+    import_source: str = ""
+    # DXF layer name -> material name, used when converting imports
+    layer_materials: dict = field(default_factory=dict)
 
     # ---- convenience -------------------------------------------------
     def add_material(self, m: Material) -> Material:
@@ -122,8 +131,9 @@ class Project:
         self.boundary_conditions[bc.name] = bc
         return bc
 
-    def add_region(self, material: str, points, name: str = "") -> Region:
-        r = Region(material=material, points=[list(map(float, p)) for p in points], name=name)
+    def add_region(self, material: str, points, name: str = "", holes=()) -> Region:
+        r = Region(material=material, points=[list(map(float, p)) for p in points], name=name,
+                   holes=[[list(map(float, p)) for p in h] for h in holes])
         self.regions.append(r)
         return r
 
@@ -138,7 +148,7 @@ class Project:
     # ---- serialisation -----------------------------------------------
     def to_dict(self) -> dict:
         return {
-            "format": "bsaxo",
+            "format": "blixo",
             "version": FILE_VERSION,
             "name": self.name,
             "description": self.description,
@@ -150,12 +160,15 @@ class Project:
             "psi_references": [asdict(p) for p in self.psi_references],
             "mesh": asdict(self.mesh),
             "delta_t": self.delta_t,
+            "import_lines": self.import_lines,
+            "import_source": self.import_source,
+            "layer_materials": self.layer_materials,
         }
 
     @classmethod
     def from_dict(cls, d: dict) -> "Project":
-        if d.get("format") != "bsaxo":
-            raise ValueError("Not a BSAXO project file")
+        if d.get("format") not in ("blixo", "bsaxo"):
+            raise ValueError("Not a Blixo project file")
         p = cls(name=d.get("name", "Untitled"), description=d.get("description", ""),
                 author=d.get("author", ""), delta_t=d.get("delta_t"))
         for m in d.get("materials", []):
@@ -167,6 +180,9 @@ class Project:
         p.psi_references = [PsiReference(**x) for x in d.get("psi_references", [])]
         if "mesh" in d:
             p.mesh = MeshSettings(**d["mesh"])
+        p.import_lines = d.get("import_lines", [])
+        p.import_source = d.get("import_source", "")
+        p.layer_materials = d.get("layer_materials", {})
         return p
 
     def save(self, path) -> None:
@@ -184,6 +200,8 @@ class Project:
         for i, r in enumerate(self.regions):
             if r.material not in self.materials:
                 problems.append(f"Region {i + 1} uses unknown material '{r.material}'.")
+            if r.material == "Undefined material":
+                problems.append(f"Region {i + 1} ({r.name or 'unnamed'}) still has 'Undefined material'.")
             if len(r.points) < 3:
                 problems.append(f"Region {i + 1} has fewer than 3 points.")
         for a in self.assignments:

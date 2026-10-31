@@ -1,4 +1,4 @@
-"""Command line interface: `bsaxo solve project.bsx --report report.pdf`."""
+"""Command line interface: `blixo solve project.blx --report report.pdf`."""
 from __future__ import annotations
 
 import argparse
@@ -30,8 +30,8 @@ def _summary(project, res) -> dict:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="bsaxo", description="BSAXO thermal bridge analysis")
-    ap.add_argument("--version", action="version", version=f"BSAXO {__version__}")
+    ap = argparse.ArgumentParser(prog="blixo", description="Blixo thermal bridge analysis")
+    ap.add_argument("--version", action="version", version=f"Blixo {__version__}")
     sub = ap.add_subparsers(dest="cmd")
     s = sub.add_parser("solve", help="Analyse a project file")
     s.add_argument("project")

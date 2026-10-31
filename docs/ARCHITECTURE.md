@@ -1,11 +1,11 @@
 # Architecture
 
-BSAXO is a Python package with a GUI-independent core, so the same engine drives the
+Blixo is a Python package with a GUI-independent core, so the same engine drives the
 desktop app, the command line and scripts.
 
 ```
-src/bsaxo/
-  model.py        Project, Material, BoundaryCondition, Region, BCAssignment (JSON .bsx)
+src/blixo/
+  model.py        Project, Material, BoundaryCondition, Region, BCAssignment (JSON .blx)
   library.py      built-in generic materials and boundary conditions
   cavity.py       equivalent conductivity of unventilated / slightly ventilated cavities
   geometry.py     region clipping (later regions on top), PSLG noding, outer boundary pieces
@@ -17,7 +17,7 @@ src/bsaxo/
   dxf_import.py   DXF import/export (ezdxf)
   validation.py   ISO 10211 case 2 and an analytical case
   examples.py     example projects
-  cli.py          `bsaxo solve | validate | gui`
+  cli.py          `blixo solve | validate | gui`
   gui/            PySide6 desktop application (canvas, dialogs, results, main window)
 ```
 
@@ -48,8 +48,8 @@ src/bsaxo/
 
 ## Windows installer
 
-`packaging/bsaxo.spec` freezes the app with PyInstaller; `packaging/installer.iss` wraps it
-with Inno Setup (Start menu, desktop icon, `.bsx` file association). The
+`packaging/blixo.spec` freezes the app with PyInstaller; `packaging/installer.iss` wraps it
+with Inno Setup (Start menu, desktop icon, `.blx` file association). The
 `windows-installer` GitHub Actions workflow validates the solver, builds, smoke-tests the
 frozen executable and uploads the installer; tagging `vX.Y.Z` publishes a release.
 

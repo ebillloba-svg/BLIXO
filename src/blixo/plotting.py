@@ -4,7 +4,8 @@ from __future__ import annotations
 import matplotlib.tri as mtri
 import numpy as np
 from matplotlib.collections import LineCollection
-from matplotlib.patches import Polygon as MplPolygon
+from matplotlib.patches import PathPatch
+from matplotlib.path import Path
 
 from .geometry import region_polygons, visible_regions
 
@@ -30,10 +31,18 @@ def draw_geometry(ax, project, fill=True, edge_color="#222", lw=0.6, alpha=1.0):
         for g in getattr(p, "geoms", [p]):
             if g.is_empty or g.geom_type != "Polygon":
                 continue
-            ax.add_patch(MplPolygon(np.asarray(g.exterior.coords), closed=True,
-                                    facecolor=color if fill else "none", edgecolor=edge_color,
-                                    lw=lw, alpha=alpha))
+            ax.add_patch(PathPatch(_polygon_path(g), facecolor=color if fill else "none",
+                                   edgecolor=edge_color, lw=lw, alpha=alpha))
     _frame(ax, project)
+
+
+def _polygon_path(g):
+    verts, codes = [], []
+    for ring in [g.exterior, *g.interiors]:
+        c = np.asarray(ring.coords)
+        verts.extend(c)
+        codes.extend([Path.MOVETO] + [Path.LINETO] * (len(c) - 2) + [Path.CLOSEPOLY])
+    return Path(np.asarray(verts), codes)
 
 
 def draw_boundaries(ax, project, lw=3):

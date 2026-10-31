@@ -1,4 +1,4 @@
-; Inno Setup script for the BSAXO Windows installer.
+; Inno Setup script for the Blixo Windows installer.
 ; Build after PyInstaller:  iscc /DAppVersion=0.1.0 packaging\installer.iss
 
 #ifndef AppVersion
@@ -7,16 +7,16 @@
 
 [Setup]
 AppId={{6C1B3B9E-4E0B-4C7E-9B0A-6B2F3B5A1D11}
-AppName=BSAXO
+AppName=Blixo
 AppVersion={#AppVersion}
-AppPublisher=BSAXO contributors
+AppPublisher=Blixo contributors
 AppPublisherURL=https://github.com/ebillloba-svg/BLIXO
-DefaultDirName={autopf}\BSAXO
-DefaultGroupName=BSAXO
-UninstallDisplayIcon={app}\BSAXO.exe
+DefaultDirName={autopf}\Blixo
+DefaultGroupName=Blixo
+UninstallDisplayIcon={app}\Blixo.exe
 OutputDir=..\dist
-OutputBaseFilename=BSAXO-{#AppVersion}-setup
-SetupIconFile=bsaxo.ico
+OutputBaseFilename=Blixo-{#AppVersion}-setup
+SetupIconFile=blixo.ico
 Compression=lzma2/max
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
@@ -28,21 +28,21 @@ WizardStyle=modern
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "assoc"; Description: "Open .bsx project files with BSAXO"; GroupDescription: "File types:"
+Name: "assoc"; Description: "Open .blx project files with Blixo"; GroupDescription: "File types:"
 
 [Files]
-Source: "..\dist\BSAXO\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\Blixo\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\BSAXO"; Filename: "{app}\BSAXO.exe"
-Name: "{group}\Uninstall BSAXO"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\BSAXO"; Filename: "{app}\BSAXO.exe"; Tasks: desktopicon
+Name: "{group}\Blixo"; Filename: "{app}\Blixo.exe"
+Name: "{group}\Uninstall Blixo"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\Blixo"; Filename: "{app}\Blixo.exe"; Tasks: desktopicon
 
 [Registry]
-Root: HKA; Subkey: "Software\Classes\.bsx"; ValueType: string; ValueName: ""; ValueData: "BSAXO.Project"; Flags: uninsdeletevalue; Tasks: assoc
-Root: HKA; Subkey: "Software\Classes\BSAXO.Project"; ValueType: string; ValueName: ""; ValueData: "BSAXO project"; Flags: uninsdeletekey; Tasks: assoc
-Root: HKA; Subkey: "Software\Classes\BSAXO.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\BSAXO.exe,0"; Tasks: assoc
-Root: HKA; Subkey: "Software\Classes\BSAXO.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\BSAXO.exe"" ""%1"""; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\.blx"; ValueType: string; ValueName: ""; ValueData: "Blixo.Project"; Flags: uninsdeletevalue; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\Blixo.Project"; ValueType: string; ValueName: ""; ValueData: "Blixo project"; Flags: uninsdeletekey; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\Blixo.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Blixo.exe,0"; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\Blixo.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Blixo.exe"" ""%1"""; Tasks: assoc
 
 [Run]
-Filename: "{app}\BSAXO.exe"; Description: "{cm:LaunchProgram,BSAXO}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Blixo.exe"; Description: "{cm:LaunchProgram,Blixo}"; Flags: nowait postinstall skipifsilent

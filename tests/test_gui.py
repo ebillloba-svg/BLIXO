@@ -14,9 +14,9 @@ def app():
 def test_draw_undo_and_calculate(app):
     from PySide6.QtCore import QPointF
 
-    from bsaxo.analysis import analyse
-    from bsaxo.examples import balcony_slab
-    from bsaxo.gui.app import MainWindow
+    from blixo.analysis import analyse
+    from blixo.examples import balcony_slab
+    from blixo.gui.app import MainWindow
 
     w = MainWindow()
     w.set_project(balcony_slab())
@@ -40,7 +40,7 @@ def test_draw_undo_and_calculate(app):
 
 
 def test_boundary_tool_assigns(app):
-    from bsaxo.gui.app import MainWindow, new_project
+    from blixo.gui.app import MainWindow, new_project
 
     w = MainWindow()
     p = new_project()
@@ -53,5 +53,25 @@ def test_boundary_tool_assigns(app):
     assert len(w.project.assignments) == 1
     w.canvas.assign_segment(0, None)  # back to adiabatic replaces it
     assert len(w.project.assignments) == 1 and w.project.assignments[0].bc == "Adiabatic"
+    w.dirty = False
+    w.close()
+
+
+def test_import_convert_and_fill(app, tmp_path):
+    from dxf_fixture import make_profile_dxf
+
+    from blixo.gui.app import MainWindow
+
+    path = tmp_path / "p.dxf"
+    make_profile_dxf(str(path))
+    w = MainWindow()
+    w.import_dxf(str(path), "Window frames (ISO 10077-2)", None)
+    assert w.sheet() == "Import" and len(w.project.import_lines) == 10
+    w.set_sheet("Model")
+    w.canvas.current_material = "Steel"
+    w.canvas.fill_at(30, 25)
+    assert len(w.project.regions) == 1 and w.project.regions[0].material == "Steel"
+    w.undo()
+    assert len(w.project.regions) == 0
     w.dirty = False
     w.close()

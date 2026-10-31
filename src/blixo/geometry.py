@@ -11,7 +11,7 @@ def region_polygons(project) -> list:
     """Valid shapely polygons for each region, in drawing order."""
     polys = []
     for r in project.regions:
-        p = Polygon(r.as_tuples())
+        p = Polygon(r.as_tuples(), r.holes_as_tuples())
         if not p.is_valid:
             p = shapely.make_valid(p)
             if p.geom_type != "Polygon":

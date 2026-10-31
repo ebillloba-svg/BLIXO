@@ -1,0 +1,83 @@
+{
+  "format": "bsaxo",
+  "version": 1,
+  "name": "Empty Template",
+  "description": "",
+  "author": "",
+  "materials": [
+    {
+      "name": "Undefined material",
+      "conductivity": 1.0,
+      "conductivity_y": null,
+      "category": "Default",
+      "color": "#ff2020",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Placeholder: assign a real material before calculating"
+    },
+    {
+      "name": "Unventilated air cavity",
+      "conductivity": 0.025,
+      "conductivity_y": null,
+      "category": "Default",
+      "color": "#ffffff",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "cavity",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Equivalent conductivity per EN ISO 10077-2"
+    }
+  ],
+  "boundary_conditions": [
+    {
+      "name": "Adiabatic",
+      "kind": "adiabatic",
+      "temperature": 20.0,
+      "resistance": 0.13,
+      "heat_flux": 0.0,
+      "color": "#808080",
+      "description": "No heat flow (symmetry or cut plane)"
+    },
+    {
+      "name": "Interior, horizontal flow (Rsi 0.13)",
+      "kind": "robin",
+      "temperature": 20.0,
+      "resistance": 0.13,
+      "heat_flux": 0.0,
+      "color": "#e04030",
+      "description": "EN ISO 6946 interior, walls"
+    },
+    {
+      "name": "Exterior (Rse 0.04)",
+      "kind": "robin",
+      "temperature": 0.0,
+      "resistance": 0.04,
+      "heat_flux": 0.0,
+      "color": "#3060e0",
+      "description": "EN ISO 6946 exterior"
+    }
+  ],
+  "regions": [],
+  "assignments": [],
+  "psi_references": [],
+  "mesh": {
+    "max_size": 0.0,
+    "min_angle": 25.0,
+    "adaptive": true,
+    "max_iterations": 12,
+    "tolerance": 0.001,
+    "max_nodes": 60000
+  },
+  "delta_t": null,
+  "import_lines": [],
+  "import_source": "",
+  "layer_materials": {}
+}
