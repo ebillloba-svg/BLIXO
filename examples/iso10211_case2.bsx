@@ -1,0 +1,231 @@
+{
+  "format": "bsaxo",
+  "version": 1,
+  "name": "ISO 10211 validation case 2",
+  "description": "2D thermal bridge with concrete, insulation, wood and aluminium.",
+  "author": "",
+  "materials": [
+    {
+      "name": "Concrete",
+      "conductivity": 1.15,
+      "conductivity_y": null,
+      "category": "General",
+      "color": "#a0a0a0",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": ""
+    },
+    {
+      "name": "Wood",
+      "conductivity": 0.12,
+      "conductivity_y": null,
+      "category": "General",
+      "color": "#d9a75c",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": ""
+    },
+    {
+      "name": "Insulation",
+      "conductivity": 0.029,
+      "conductivity_y": null,
+      "category": "General",
+      "color": "#f3e38a",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": ""
+    },
+    {
+      "name": "Aluminium",
+      "conductivity": 230.0,
+      "conductivity_y": null,
+      "category": "General",
+      "color": "#c0c8d0",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "solid",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": ""
+    }
+  ],
+  "boundary_conditions": [
+    {
+      "name": "Interior 20 C, Rsi 0.11",
+      "kind": "robin",
+      "temperature": 20.0,
+      "resistance": 0.11,
+      "heat_flux": 0.0,
+      "color": "#d04040",
+      "description": ""
+    },
+    {
+      "name": "Exterior 0 C, Rse 0.06",
+      "kind": "robin",
+      "temperature": 0.0,
+      "resistance": 0.06,
+      "heat_flux": 0.0,
+      "color": "#3060e0",
+      "description": ""
+    }
+  ],
+  "regions": [
+    {
+      "material": "Insulation",
+      "points": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          500.0,
+          0.0
+        ],
+        [
+          500.0,
+          41.5
+        ],
+        [
+          0.0,
+          41.5
+        ]
+      ],
+      "name": "Insulation"
+    },
+    {
+      "material": "Concrete",
+      "points": [
+        [
+          0.0,
+          41.5
+        ],
+        [
+          500.0,
+          41.5
+        ],
+        [
+          500.0,
+          47.5
+        ],
+        [
+          0.0,
+          47.5
+        ]
+      ],
+      "name": "Concrete"
+    },
+    {
+      "material": "Wood",
+      "points": [
+        [
+          0.0,
+          36.5
+        ],
+        [
+          15.0,
+          36.5
+        ],
+        [
+          15.0,
+          41.5
+        ],
+        [
+          0.0,
+          41.5
+        ]
+      ],
+      "name": "Wood batten"
+    },
+    {
+      "material": "Aluminium",
+      "points": [
+        [
+          0.0,
+          0.0
+        ],
+        [
+          500.0,
+          0.0
+        ],
+        [
+          500.0,
+          1.5
+        ],
+        [
+          1.5,
+          1.5
+        ],
+        [
+          1.5,
+          35.0
+        ],
+        [
+          15.0,
+          35.0
+        ],
+        [
+          15.0,
+          36.5
+        ],
+        [
+          0.0,
+          36.5
+        ]
+      ],
+      "name": "Aluminium profile"
+    }
+  ],
+  "assignments": [
+    {
+      "p1": [
+        0.0,
+        0.0
+      ],
+      "p2": [
+        500.0,
+        0.0
+      ],
+      "bc": "Interior 20 C, Rsi 0.11",
+      "tag": "Interior"
+    },
+    {
+      "p1": [
+        0.0,
+        47.5
+      ],
+      "p2": [
+        500.0,
+        47.5
+      ],
+      "bc": "Exterior 0 C, Rse 0.06",
+      "tag": "Exterior"
+    }
+  ],
+  "psi_references": [],
+  "mesh": {
+    "max_size": 0.0,
+    "min_angle": 25.0,
+    "adaptive": true,
+    "max_iterations": 12,
+    "tolerance": 0.0002,
+    "max_nodes": 60000
+  },
+  "delta_t": null
+}

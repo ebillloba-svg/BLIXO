@@ -1,0 +1,258 @@
+"""Run a complete thermal analysis of a project and derive key figures."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Callable, Optional
+
+import numpy as np
+
+from . import cavity
+from .geometry import build_pslg, insert_points, region_polygons, scale_of, visible_regions
+from .mesh import Mesh, Mesher
+from .model import Project
+from .solver import FIXED_T_H, EdgeLoad, edge_heat_flow, error_indicator, gradients, solve
+
+
+@dataclass
+class BoundaryResult:
+    name: str
+    heat_flow: float  # W/m into the section (negative = leaving)
+    length: float  # m
+    length_x: float  # m, projected onto x
+    length_y: float  # m, projected onto y
+    t_min: float
+    t_max: float
+    t_mean: float
+    t_inf: float = 0.0
+
+
+@dataclass
+class TagResult(BoundaryResult):
+    u_total: Optional[float] = None
+    u_x: Optional[float] = None
+    u_y: Optional[float] = None
+
+
+@dataclass
+class Results:
+    mesh: Mesh
+    temperatures: np.ndarray
+    flux: np.ndarray  # (m, 2) W/m2 per element
+    conductivities: np.ndarray  # (m, 2) kx, ky per element (W/mK)
+    boundaries: dict
+    tags: dict
+    heat_in: float
+    heat_out: float
+    t_interior: float
+    t_exterior: float
+    delta_t: float
+    l2d: float
+    psi: Optional[float]
+    f_rsi: Optional[float]
+    t_si_min: Optional[float]
+    t_si_min_at: Optional[tuple]
+    error_estimate: float
+    history: list = field(default_factory=list)
+    warnings: list = field(default_factory=list)
+    equivalent_conductivity: dict = field(default_factory=dict)
+    elapsed: float = 0.0
+
+    @property
+    def imbalance(self) -> float:
+        tot = max(abs(self.heat_in), abs(self.heat_out), 1e-30)
+        return abs(self.heat_in + self.heat_out) / tot
+
+    def temperature_at(self, x_mm: float, y_mm: float) -> float:
+        import matplotlib.tri as mtri
+        tri = mtri.Triangulation(self.mesh.nodes[:, 0], self.mesh.nodes[:, 1], self.mesh.triangles)
+        interp = mtri.LinearTriInterpolator(tri, self.temperatures)
+        v = interp(x_mm, y_mm)
+        if np.ma.is_masked(v):
+            # point on the outside boundary: use the nearest node
+            d = np.linalg.norm(self.mesh.nodes - [x_mm, y_mm], axis=1)
+            return float(self.temperatures[d.argmin()])
+        return float(v)
+
+
+def _region_conductivities(project: Project, polys) -> tuple:
+    kx, ky, eq = [], [], {}
+    for idx, (r, p) in enumerate(zip(project.regions, polys)):
+        m = project.materials[r.material]
+        if m.kind == "cavity":
+            x0, y0, x1, y1 = p.bounds
+            lam = cavity.equivalent_conductivity(
+                (x1 - x0) * 1e-3, (y1 - y0) * 1e-3, p.area * 1e-6,
+                direction=m.cavity_direction, ventilation=m.cavity_ventilation,
+                eps1=m.emissivity, eps2=m.cavity_emissivity_2)
+            kx.append(lam)
+            ky.append(lam)
+            eq[idx] = lam
+        else:
+            kx.append(m.kx)
+            ky.append(m.ky)
+    return np.array(kx), np.array(ky), eq
+
+
+def _edge_assignments(project: Project, mesh: Mesh, tol: float) -> np.ndarray:
+    """Index of the assignment that applies to each boundary edge (-1 = none)."""
+    E = mesh.boundary_edges
+    P = mesh.nodes
+    a = P[E[:, 0]]
+    b = P[E[:, 1]]
+    owner = -np.ones(len(E), int)
+    for k, asg in enumerate(project.assignments):
+        p1 = np.asarray(asg.p1, float)
+        p2 = np.asarray(asg.p2, float)
+        owner[_on_segment(a, p1, p2, tol) & _on_segment(b, p1, p2, tol)] = k
+    return owner
+
+
+def _on_segment(pts, p1, p2, tol):
+    d = p2 - p1
+    L2 = float(d @ d)
+    if L2 == 0:
+        return np.zeros(len(pts), bool)
+    t = ((pts - p1) @ d) / L2
+    proj = p1 + np.outer(np.clip(t, 0, 1), d)
+    return np.linalg.norm(pts - proj, axis=1) <= tol
+
+
+def analyse(project: Project, progress: Optional[Callable[[str, float], None]] = None) -> Results:
+    t0 = time.time()
+    problems = project.validate()
+    if problems:
+        raise ValueError("\n".join(problems))
+    say = progress or (lambda msg, frac: None)
+
+    polys = region_polygons(project)
+    vis = visible_regions(polys)
+    V, S = build_pslg(polys)
+    scale = scale_of(polys)
+    tol = scale * 1e-7
+    V, S = insert_points(V, S, [p for a in project.assignments for p in (a.p1, a.p2)], tol)
+    kx_r, ky_r, eq = _region_conductivities(project, vis)
+
+    settings = project.mesh
+    say("Meshing", 0.05)
+    mesher = Mesher(V, S, vis, max_size=settings.max_size or None, min_angle=settings.min_angle,
+                    max_nodes=settings.max_nodes)
+
+    bc_by_asg = [project.boundary_conditions[a.bc] for a in project.assignments]
+    history = []
+    q_prev = None
+    iterations = settings.max_iterations if settings.adaptive else 1
+    for it in range(max(iterations, 1)):
+        mesh = mesher.mesh()
+        kx = kx_r[mesh.tri_region]
+        ky = ky_r[mesh.tri_region]
+        owner = _edge_assignments(project, mesh, tol)
+        loads, load_asg = [], []
+        for k, bc in enumerate(bc_by_asg):
+            if bc.kind == "adiabatic":
+                continue
+            edges = mesh.boundary_edges[owner == k]
+            h = FIXED_T_H if bc.kind == "temperature" else (bc.h if bc.kind == "robin" else 0.0)
+            q = bc.heat_flux if bc.kind == "flux" else 0.0
+            loads.append(EdgeLoad(edges, h, bc.temperature, q))
+            load_asg.append(k)
+        say(f"Solving (pass {it + 1}, {mesh.n_nodes} nodes)", 0.1 + 0.8 * it / max(iterations, 1))
+        T = solve(mesh.nodes, mesh.triangles, kx, ky, loads)
+        q_in = 0.0
+        for ld in loads:
+            qe, _ = edge_heat_flow(mesh.nodes, T, ld)
+            q_in += qe[qe > 0].sum()
+        eta2, rel = error_indicator(mesh.nodes, mesh.triangles, T, kx, ky, mesh.tri_region)
+        history.append({"pass": it + 1, "nodes": int(mesh.n_nodes), "elements": int(mesh.n_elements),
+                        "heat_flow": float(q_in), "error": rel})
+        converged = (q_prev is not None and it >= 3 and rel < 0.05 and
+                     abs(q_in - q_prev) <= settings.tolerance * max(abs(q_in), 1e-30))
+        if converged or it == iterations - 1 or mesh.n_nodes > settings.max_nodes * 0.5:
+            break
+        q_prev = q_in
+        # Doerfler marking: refine the elements holding half of the error
+        order = np.argsort(-eta2)
+        cum = np.cumsum(eta2[order])
+        n_mark = int(np.searchsorted(cum, 0.5 * cum[-1]) + 1)
+        mesher.refine(order[:max(n_mark, 1)])
+
+    say("Post-processing", 0.95)
+    area, gx, gy = gradients(mesh.nodes, mesh.triangles, T)
+    flux = np.c_[-kx * gx, -ky * gy]
+
+    # boundary results per condition name and per U-value tag
+    t_inf_values = [bc.temperature for bc in bc_by_asg if bc.kind != "adiabatic"]
+    t_int = max(t_inf_values)
+    t_ext = min(t_inf_values)
+    delta_t = project.delta_t if project.delta_t else (t_int - t_ext)
+
+    def collect(edge_mask, name, t_inf):
+        E = mesh.boundary_edges[edge_mask]
+        P = mesh.nodes * 1e-3
+        if len(E) == 0:
+            return None
+        d = P[E[:, 1]] - P[E[:, 0]]
+        L = np.linalg.norm(d, axis=1)
+        tv = T[np.unique(E)]
+        return dict(name=name, length=float(L.sum()), length_x=float(np.abs(d[:, 0]).sum()),
+                    length_y=float(np.abs(d[:, 1]).sum()), t_min=float(tv.min()), t_max=float(tv.max()),
+                    t_mean=float((0.5 * (T[E[:, 0]] + T[E[:, 1]]) * L).sum() / L.sum()), t_inf=t_inf)
+
+    asg_flow = np.zeros(len(project.assignments))
+    for ld, k in zip(loads, load_asg):
+        qe, _ = edge_heat_flow(mesh.nodes, T, ld)
+        asg_flow[k] = qe.sum()
+
+    boundaries = {}
+    for name in dict.fromkeys(a.bc for a in project.assignments):
+        ks = [k for k, a in enumerate(project.assignments) if a.bc == name]
+        info = collect(np.isin(owner, ks), name, project.boundary_conditions[name].temperature)
+        if info:
+            boundaries[name] = BoundaryResult(heat_flow=float(asg_flow[ks].sum()), **info)
+
+    tags = {}
+    for tag in dict.fromkeys(a.tag for a in project.assignments if a.tag):
+        ks = [k for k, a in enumerate(project.assignments) if a.tag == tag]
+        info = collect(np.isin(owner, ks), tag, project.boundary_conditions[project.assignments[ks[0]].bc].temperature)
+        if not info:
+            continue
+        qf = float(asg_flow[ks].sum())
+        tr = TagResult(heat_flow=qf, **info)
+        if delta_t:
+            tr.u_total = abs(qf) / (delta_t * tr.length) if tr.length else None
+            tr.u_x = abs(qf) / (delta_t * tr.length_x) if tr.length_x > 1e-12 else None
+            tr.u_y = abs(qf) / (delta_t * tr.length_y) if tr.length_y > 1e-12 else None
+        tags[tag] = tr
+
+    heat_in = float(asg_flow[asg_flow > 0].sum())
+    heat_out = float(asg_flow[asg_flow < 0].sum())
+    l2d = heat_in / delta_t if delta_t else 0.0
+    psi = None
+    if project.psi_references and delta_t:
+        psi = l2d - sum(r.u_value * r.length * 1e-3 for r in project.psi_references)
+
+    # minimum interior surface temperature and fRsi
+    f_rsi = t_si_min = at = None
+    warm = [k for k, bc in enumerate(bc_by_asg) if bc.kind != "adiabatic" and bc.temperature == t_int]
+    if warm and delta_t:
+        E = mesh.boundary_edges[np.isin(owner, warm)]
+        if len(E):
+            nodes = np.unique(E)
+            i = nodes[T[nodes].argmin()]
+            t_si_min = float(T[i])
+            at = (float(mesh.nodes[i, 0]), float(mesh.nodes[i, 1]))
+            f_rsi = (t_si_min - t_ext) / (t_int - t_ext) if t_int > t_ext else None
+
+    warnings = list(mesh.warnings)
+    if history and history[-1]["error"] > 0.1:
+        warnings.append(f"Estimated discretisation error {history[-1]['error']:.1%} is above 10%.")
+    res = Results(mesh=mesh, temperatures=T, flux=flux, conductivities=np.c_[kx, ky],
+                  boundaries=boundaries, tags=tags, heat_in=heat_in, heat_out=heat_out,
+                  t_interior=t_int, t_exterior=t_ext, delta_t=delta_t, l2d=l2d, psi=psi, f_rsi=f_rsi,
+                  t_si_min=t_si_min, t_si_min_at=at, error_estimate=history[-1]["error"],
+                  history=history, warnings=warnings, equivalent_conductivity=eq,
+                  elapsed=time.time() - t0)
+    if res.imbalance > 0.01:
+        res.warnings.append(f"Heat balance error {res.imbalance:.2%}.")
+    say("Done", 1.0)
+    return res
