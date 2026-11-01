@@ -201,7 +201,8 @@ class MainWindow(QMainWindow):
             if shortcut:
                 a.setShortcut(QKeySequence(shortcut))
             a.setCheckable(checkable)
-            a.triggered.connect(fn)
+            # call without Qt's 'checked' argument, which would land in optional parameters
+            a.triggered.connect(lambda *_, f=fn: f())
             if menu is not None:
                 menu.addAction(a)
             self.actions[key] = a

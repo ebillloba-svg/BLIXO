@@ -75,3 +75,18 @@ def test_import_convert_and_fill(app, tmp_path):
     assert len(w.project.regions) == 0
     w.dirty = False
     w.close()
+
+
+def test_menu_actions_pass_no_arguments(app, monkeypatch):
+    """QAction.triggered sends checked=False; it must not reach optional parameters like a path."""
+    from blixo.gui.app import MainWindow
+
+    calls = []
+    for name in ("import_dxf", "file_open", "file_new"):
+        monkeypatch.setattr(MainWindow, name, lambda self, *a, n=name: calls.append((n, a)))
+    w = MainWindow()
+    for key in ("import", "open", "new"):
+        w.actions[key].trigger()
+    assert calls == [("import_dxf", ()), ("file_open", ()), ("file_new", ())]
+    w.dirty = False
+    w.close()
