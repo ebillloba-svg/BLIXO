@@ -44,7 +44,15 @@ with temperature, isotherm, heat-flux and infrared-style plots and a PDF report.
 4. Paint the remaining red *Undefined material* regions with the **paint tool** (M), set
    boundary conditions with the **boundary tool** (B) and press **F5**.
 5. **File → Save as template** stores your materials, boundary conditions and layer table
-   for the next project.
+   for the next project. Saved templates appear in the Template list of the Import and Open
+   dialogs and under **File → New from template**. **Browse…** in those dialogs picks a template
+   file from anywhere, and **File → Template folders…** adds a shared folder (for example an
+   office network drive) whose templates are always listed.
+
+The Model screen has the project materials (Default and Additional) above the material
+database on the left (double-click a database entry to add it), and a **Toolbox** on the right
+with the tools (select, assign material, fill, erase, measure distance), objects (rectangle,
+ellipse, polygon, air cavity, boundary condition), the workflow steps and recent documents.
 
 ## Install
 

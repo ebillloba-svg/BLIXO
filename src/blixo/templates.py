@@ -26,10 +26,23 @@ def user_template_dir() -> Path:
     return d
 
 
+_extra_dirs: list = []
+
+
+def set_template_dirs(dirs) -> None:
+    """Extra folders searched for templates (for example a shared office folder)."""
+    _extra_dirs[:] = [Path(d) for d in dirs if d]
+
+
+def template_dirs() -> list:
+    return [BUNDLED, user_template_dir(), *_extra_dirs]
+
+
 def list_templates() -> dict:
-    """Template name -> file path. User templates override bundled ones."""
+    """Template name -> file path. Later folders override earlier ones:
+    bundled, then the user's saved templates, then any extra folders."""
     out = {}
-    for d in (BUNDLED, user_template_dir()):
+    for d in template_dirs():
         if d.is_dir():
             for f in sorted(d.glob("*.blx")):
                 out[f.stem] = f
@@ -38,9 +51,12 @@ def list_templates() -> dict:
     return dict(sorted(out.items(), key=lambda kv: (kv[0] != DEFAULT_TEMPLATE, kv[0].lower())))
 
 
-def load_template(name: str) -> Project:
-    """A new, empty project based on the named template."""
-    path = list_templates().get(name)
+def load_template(name) -> Project:
+    """A new, empty project based on a template name or a .blx file path."""
+    if isinstance(name, Path) or (isinstance(name, str) and name.lower().endswith(".blx") and Path(name).is_file()):
+        path = Path(name)
+    else:
+        path = list_templates().get(name)
     if path is None:
         p = Project()
         p.materials = default_materials()

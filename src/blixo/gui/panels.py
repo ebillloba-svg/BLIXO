@@ -19,33 +19,73 @@ from .icons import icon, swatch
 
 # --------------------------------------------------------------------- import
 class ImportDxfDialog(QFileDialog):
-    """File dialog for DXF import with template and unit choice."""
+    """Open dialog for drawings (and, with projects=True, Blixo projects) with a
+    template list, a Browse button for template files elsewhere, and units."""
 
-    def __init__(self, parent=None, directory="", template=DEFAULT_TEMPLATE):
-        super().__init__(parent, "Import DXF drawing", directory, "DXF files (*.dxf);;All files (*)")
+    def __init__(self, parent=None, directory="", template=DEFAULT_TEMPLATE, projects=False):
+        filt = ("Drawings and projects (*.dxf *.blx *.bsx);;DXF drawings (*.dxf);;Blixo projects (*.blx *.bsx);;"
+                "All files (*)") if projects else "DXF drawings (*.dxf);;All files (*)"
+        super().__init__(parent, "Open" if projects else "Import DXF drawing", directory, filt)
         self.setOption(QFileDialog.DontUseNativeDialog, True)
         self.setFileMode(QFileDialog.ExistingFile)
         self.setAcceptMode(QFileDialog.AcceptOpen)
-        self.setLabelText(QFileDialog.Accept, "Import")
+        self.setLabelText(QFileDialog.Accept, "Open" if projects else "Import")
         self.template = QComboBox()
-        self.template.addItems(list(list_templates()))
-        if self.template.findText(template) >= 0:
-            self.template.setCurrentText(template)
+        self.template.setMinimumContentsLength(28)
+        self._fill_templates(template)
+        browse = QPushButton("Browse…")
+        browse.setToolTip("Use a template file (.blx) from another folder")
+        browse.clicked.connect(self._browse)
+        trow = QHBoxLayout()
+        trow.setContentsMargins(0, 0, 0, 0)
+        trow.addWidget(self.template, 1)
+        trow.addWidget(browse)
+        twrap = QWidget()
+        twrap.setLayout(trow)
         self.units = QComboBox()
         self.units.addItem("From drawing", None)
         for k, v in UNIT_NAMES.items():
             self.units.addItem(k, v)
         lay = self.layout()
         row = lay.rowCount()
-        lay.addWidget(QLabel("Template:"), row, 0)
-        lay.addWidget(self.template, row, 1)
+        self._tlabel = QLabel("Template:")
+        lay.addWidget(self._tlabel, row, 0)
+        lay.addWidget(twrap, row, 1)
         lay.addWidget(QLabel("Units:"), row + 1, 0)
         lay.addWidget(self.units, row + 1, 1)
-        self.resize(900, 560)
+        self.resize(940, 580)
+
+    def _fill_templates(self, current):
+        self.template.clear()
+        for name, path in list_templates().items():
+            self.template.addItem(name, str(path) if path else name)
+            if path:
+                self.template.setItemData(self.template.count() - 1, str(path), Qt.ToolTipRole)
+        if isinstance(current, str) and current.lower().endswith(".blx"):
+            self._add_file(current)
+        elif self.template.findText(str(current)) >= 0:
+            self.template.setCurrentText(str(current))
+
+    def _add_file(self, path):
+        from pathlib import Path
+        i = self.template.findData(str(path))
+        if i < 0:
+            self.template.addItem(f"{Path(path).stem}  (file)", str(path))
+            i = self.template.count() - 1
+            self.template.setItemData(i, str(path), Qt.ToolTipRole)
+        self.template.setCurrentIndex(i)
+
+    def _browse(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose template", "", "Blixo template (*.blx);;All files (*)")
+        if path:
+            self._add_file(path)
 
     def chosen(self):
         files = self.selectedFiles()
-        return (files[0] if files else None, self.template.currentText(), self.units.currentData())
+        data = self.template.currentData()
+        name = self.template.currentText()
+        template = data if data and str(data).lower().endswith(".blx") else name
+        return (files[0] if files else None, template, self.units.currentData())
 
 
 class ConvertDialog(QDialog):
@@ -179,11 +219,48 @@ class LayersTab(QWidget):
             self.mappingChanged.emit()
 
 
-class MaterialsTab(QWidget):
-    picked = Signal(str)
+def _lambda_text(m):
+    if m.kind == "cavity":
+        return "cavity"
+    return f"{m.kx:g}" if m.conductivity_y is None else f"{m.kx:g}/{m.ky:g}"
 
-    def __init__(self, on_new, on_edit, on_delete, on_apply):
+
+def _material_item(m, bold=False):
+    it = QTreeWidgetItem([m.name, _lambda_text(m)])
+    it.setIcon(0, swatch(m.color))
+    it.setData(0, Qt.UserRole, m.name)
+    it.setToolTip(0, m.source or m.name)
+    if bold:
+        f = it.font(0)
+        f.setBold(True)
+        it.setFont(0, f)
+    return it
+
+
+def _tree(headers):
+    t = QTreeWidget()
+    t.setHeaderLabels(headers)
+    t.header().setStretchLastSection(False)
+    t.header().setSectionResizeMode(0, QHeaderView.Stretch)
+    t.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+    t.setIndentation(14)
+    return t
+
+
+class MaterialsTab(QWidget):
+    """Project materials (Default and Additional) above the material database.
+
+    Additional holds the materials this project uses, maps to drawing layers or
+    that the user took from the database. Double-click a database entry to add it.
+    """
+    picked = Signal(str)
+    added = Signal(str)
+
+    def __init__(self, on_new, on_edit, on_delete, on_apply, database=None):
         super().__init__()
+        from PySide6.QtWidgets import QSplitter
+        from ..library import default_materials
+        self._database = database if database is not None else default_materials()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(2, 2, 2, 2)
         bar = QHBoxLayout()
@@ -191,61 +268,131 @@ class MaterialsTab(QWidget):
         bar.addWidget(_mini_button("settings", "Edit material", on_edit))
         bar.addWidget(_mini_button("delete", "Delete material", on_delete))
         bar.addWidget(_mini_button("paint", "Apply to selection", on_apply))
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Search")
-        self.search.setClearButtonEnabled(True)
-        bar.addWidget(self.search, 1)
+        bar.addStretch(1)
         lay.addLayout(bar)
-        self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Material", "λ"])
-        self.tree.header().setStretchLastSection(False)
-        self.tree.header().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.tree.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+
+        split = QSplitter(Qt.Vertical)
+        self.tree = _tree(["Project materials", "λ"])
         self.tree.currentItemChanged.connect(self._pick)
         self.tree.itemDoubleClicked.connect(lambda *_: on_edit())
-        lay.addWidget(self.tree, 1)
-        self.search.textChanged.connect(lambda *_: self.fill(self._project, self._current))
+        split.addWidget(self.tree)
+
+        db = QWidget()
+        dl = QVBoxLayout(db)
+        dl.setContentsMargins(0, 4, 0, 0)
+        head = QLabel("<b>Material database</b>")
+        dl.addWidget(head)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search the database")
+        self.search.setClearButtonEnabled(True)
+        dl.addWidget(self.search)
+        self.db_tree = _tree(["Material", "λ"])
+        self.db_tree.setToolTip("Double-click a material to add it to the project materials")
+        self.db_tree.currentItemChanged.connect(self._pick_db)
+        self.db_tree.itemDoubleClicked.connect(self._add_from_db)
+        dl.addWidget(self.db_tree, 1)
+        split.addWidget(db)
+        split.setSizes([260, 300])
+        lay.addWidget(split, 1)
+        self.search.textChanged.connect(lambda *_: self._fill_db())
         self._project = None
         self._current = None
+        self._added = set()
+        self._project_id = None
+
+    # names in the "Additional" group
+    def additional(self):
+        p = self._project
+        if p is None:
+            return []
+        names = [r.material for r in p.regions] + list(p.layer_materials.values()) + sorted(self._added)
+        out = []
+        for n in names:
+            m = p.materials.get(n)
+            if m is not None and m.category != "Default" and n not in out:
+                out.append(n)
+        return out
 
     def fill(self, project, current):
+        if project is not None and id(project) != self._project_id:
+            self._project_id = id(project)
+            self._added = set()
         self._project, self._current = project, current
         if project is None:
             return
-        filt = self.search.text().lower()
+        if current and current in project.materials and project.materials[current].category != "Default":
+            self._added.add(current)
         self.tree.blockSignals(True)
         self.tree.clear()
         used = {r.material for r in project.regions}
+        groups = (("Default", [m for m in project.materials.values() if m.category == "Default"]),
+                  ("Additional", [project.materials[n] for n in self.additional()]))
+        for title, mats in groups:
+            g = QTreeWidgetItem([title])
+            g.setIcon(0, icon("open"))
+            self.tree.addTopLevelItem(g)
+            for m in mats:
+                it = _material_item(m, m.name in used)
+                g.addChild(it)
+                if m.name == current:
+                    self.tree.setCurrentItem(it)
+            g.setExpanded(True)
+        self.tree.blockSignals(False)
+        self._fill_db()
+
+    def _fill_db(self):
+        if self._project is None:
+            return
+        filt = self.search.text().lower()
+        mats = dict(self._database)
+        for k, m in self._project.materials.items():
+            if m.category != "Default":
+                mats.setdefault(k, m)
+        self.db_tree.blockSignals(True)
+        self.db_tree.clear()
         cats = {}
-        order = lambda m: (m.category != "Default", m.category, m.name)  # noqa: E731
-        for m in sorted(project.materials.values(), key=order):
+        for m in sorted(mats.values(), key=lambda m: (m.category, m.name)):
+            if m.category == "Default":
+                continue
             if filt and filt not in m.name.lower() and filt not in m.category.lower():
                 continue
             if m.category not in cats:
                 cats[m.category] = QTreeWidgetItem([m.category])
                 cats[m.category].setIcon(0, icon("open"))
-                self.tree.addTopLevelItem(cats[m.category])
-            lam = "cavity" if m.kind == "cavity" else (f"{m.kx:g}" if m.conductivity_y is None else f"{m.kx:g}/{m.ky:g}")
-            it = QTreeWidgetItem([m.name, lam])
-            it.setIcon(0, swatch(m.color))
-            it.setData(0, Qt.UserRole, m.name)
-            it.setToolTip(0, m.source or m.name)
-            if m.name in used:
-                f = it.font(0)
-                f.setBold(True)
-                it.setFont(0, f)
-            cats[m.category].addChild(it)
-            if m.name == current:
-                self.tree.setCurrentItem(it)
-        for name, c in cats.items():
-            c.setExpanded(bool(filt) or name == "Default" or
-                          any(c.child(i).font(0).bold() for i in range(c.childCount())))
-        self.tree.blockSignals(False)
+                self.db_tree.addTopLevelItem(cats[m.category])
+            cats[m.category].addChild(_material_item(m))
+        for c in cats.values():
+            c.setExpanded(bool(filt))
+        self.db_tree.blockSignals(False)
+
+    def _db_material(self, name):
+        p = self._project
+        return p.materials.get(name) or self._database.get(name)
 
     def _pick(self, item, _prev=None):
         if item is not None and item.data(0, Qt.UserRole):
             self._current = item.data(0, Qt.UserRole)
             self.picked.emit(self._current)
+
+    def _pick_db(self, item, _prev=None):
+        # selecting in the database only previews; double-click adds
+        if item is not None and item.data(0, Qt.UserRole):
+            m = self._db_material(item.data(0, Qt.UserRole))
+            if m is not None:
+                self.db_tree.setToolTip(f"{m.name}: λ = {_lambda_text(m)} W/(m·K). Double-click to add.")
+
+    def _add_from_db(self, item, _col=0):
+        name = item.data(0, Qt.UserRole) if item is not None else None
+        if not name or self._project is None:
+            return
+        import copy
+        if name not in self._project.materials:
+            self._project.materials[name] = copy.deepcopy(self._database[name])
+        self._added.add(name)
+        self._current = name
+        self.added.emit(name)
+        self.picked.emit(name)
+        self.fill(self._project, name)
 
 
 class BoundariesTab(QWidget):
@@ -620,3 +767,132 @@ class ReportView(QWidget):
             self.pages_lay.addWidget(lbl)
             n += 1
         self.info.setText(f"Report preview: {n} pages")
+
+
+# ---------------------------------------------------------------- toolbox
+TOOLBOX = (
+    ("Tools", (("tool_select", "Select / move / edit points"), ("rotate", "Rotate 90°"),
+               ("tool_paint", "Assign material"), ("tool_fill", "Fill closed area"), ("tool_erase", "Erase"),
+               ("tool_measure", "Measure distance"), ("zoomfit", "Zoom to fit"))),
+    ("Objects", (("tool_rect", "Rectangle"), ("tool_ellipse", "Ellipse"), ("tool_polygon", "Polygon"),
+                 ("tool_cavity", "Air cavity"), ("tool_boundary", "Boundary condition"))),
+    ("Steps", (("import", "Import DXF…"), ("convert", "Convert to model…"), ("calculate", "Calculate"),
+               ("prepare", "Prepare report"))),
+)
+
+
+class ToolboxPanel(QWidget):
+    """Right-hand toolbox: tools, objects, workflow steps and recent documents."""
+
+    def __init__(self, actions, open_path):
+        super().__init__()
+        self._actions = actions
+        self._open_path = open_path
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(2, 2, 2, 2)
+        self.tree = QTreeWidget()
+        self.tree.setHeaderHidden(True)
+        self.tree.setIndentation(10)
+        self.tree.setRootIsDecorated(True)
+        self.tree.itemClicked.connect(self._clicked)
+        lay.addWidget(self.tree, 1)
+        self.setMinimumWidth(200)
+        self._tool_items = {}
+        for title, items in TOOLBOX:
+            g = self._group(title)
+            for key, text in items:
+                a = actions.get(key)
+                if a is None:
+                    continue
+                it = QTreeWidgetItem([text])
+                it.setIcon(0, a.icon())
+                it.setData(0, Qt.UserRole, ("action", key))
+                tip = a.toolTip()
+                if a.shortcut().toString():
+                    tip = f"{text}  ({a.shortcut().toString()})"
+                it.setToolTip(0, tip)
+                g.addChild(it)
+                self._tool_items[key] = it
+            g.setExpanded(True)
+        self.docs = self._group("Documents")
+        self.docs.setExpanded(True)
+        g = self._group("Open / Import / New")
+        for key, text in (("open", "Open…"), ("import", "Import DXF…"), ("new", "New")):
+            it = QTreeWidgetItem([text])
+            it.setIcon(0, actions[key].icon())
+            it.setData(0, Qt.UserRole, ("action", key))
+            g.addChild(it)
+        g.setExpanded(True)
+
+    def _group(self, title):
+        g = QTreeWidgetItem([title])
+        f = g.font(0)
+        f.setBold(True)
+        g.setFont(0, f)
+        g.setFlags(Qt.ItemIsEnabled)
+        self.tree.addTopLevelItem(g)
+        return g
+
+    def set_recent(self, paths):
+        from pathlib import Path
+        self.docs.takeChildren()
+        names = [Path(p).name for p in paths[:8]]
+        for p in paths[:8]:
+            label = Path(p).name
+            if names.count(label) > 1:
+                label = f"{label} ({Path(p).parent.name})"
+            it = QTreeWidgetItem([label])
+            it.setIcon(0, icon("document"))
+            it.setToolTip(0, p)
+            it.setData(0, Qt.UserRole, ("open", p))
+            self.docs.addChild(it)
+        if not paths:
+            it = QTreeWidgetItem(["(no recent documents)"])
+            it.setFlags(Qt.NoItemFlags)
+            self.docs.addChild(it)
+
+    def set_current_tool(self, tool):
+        key = f"tool_{tool}"
+        it = self._tool_items.get(key)
+        self.tree.blockSignals(True)
+        self.tree.setCurrentItem(it) if it is not None else self.tree.clearSelection()
+        self.tree.blockSignals(False)
+
+    def _clicked(self, item, _col=0):
+        data = item.data(0, Qt.UserRole)
+        if not data:
+            return
+        kind, value = data
+        if kind == "action":
+            self._actions[value].trigger()
+        else:
+            self._open_path(value)
+
+
+class DocumentsTab(QWidget):
+    """Recently used projects and drawings."""
+
+    def __init__(self, open_path, on_open):
+        super().__init__()
+        self._open_path = open_path
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(2, 2, 2, 2)
+        bar = QHBoxLayout()
+        bar.addWidget(_mini_button("open", "Open…", on_open))
+        bar.addStretch(1)
+        lay.addLayout(bar)
+        self.list = QListWidget()
+        self.list.itemDoubleClicked.connect(lambda it: self._open_path(it.data(Qt.UserRole)))
+        lay.addWidget(self.list, 1)
+        hint = QLabel("Double-click to open.")
+        hint.setStyleSheet("color: gray")
+        lay.addWidget(hint)
+
+    def set_recent(self, paths):
+        from pathlib import Path
+        self.list.clear()
+        for p in paths:
+            it = QListWidgetItem(icon("document"), f"{Path(p).name}\n{Path(p).parent}")
+            it.setData(Qt.UserRole, p)
+            it.setToolTip(p)
+            self.list.addItem(it)

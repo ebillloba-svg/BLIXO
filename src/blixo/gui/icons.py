@@ -226,6 +226,44 @@ def _draw(name, p: QPainter):  # noqa: C901 - one branch per icon
             p.setBrush(QColor(c))
             y = 14 - k * 4
             p.drawPolygon(_poly((12, y - 4), (21, y), (12, y + 4), (3, y)))
+    elif name == "ellipse":
+        p.setPen(_pen(INK, 1.6))
+        p.setBrush(QColor("#cfe0f7"))
+        p.drawEllipse(QRectF(3, 6, 18, 12))
+    elif name == "erase":
+        p.setPen(_pen(INK, 1.3))
+        p.setBrush(QColor("#f3a5b5"))
+        p.drawPolygon(_poly((9, 19), (3, 13), (12, 4), (20, 12), (13, 19)))
+        p.setBrush(QColor("white"))
+        p.drawPolygon(_poly((9, 19), (3, 13), (7, 9), (14, 16), (11, 19)))
+        p.drawLine(QPointF(9, 20), QPointF(21, 20))
+    elif name == "measure":
+        p.setPen(_pen(INK, 1.6))
+        p.drawLine(QPointF(3, 12), QPointF(21, 12))
+        p.drawLine(QPointF(3, 7), QPointF(3, 17))
+        p.drawLine(QPointF(21, 7), QPointF(21, 17))
+        p.drawPolyline(_poly((7, 9), (4, 12), (7, 15)))
+        p.drawPolyline(_poly((17, 9), (20, 12), (17, 15)))
+    elif name == "cavity":
+        p.setPen(_pen(INK, 1.3))
+        p.setBrush(QColor("white"))
+        p.drawRect(QRectF(3, 5, 18, 14))
+        p.setPen(_pen(ACCENT, 1.4))
+        for y in (9, 12, 15):
+            path = QPainterPath(QPointF(6, y))
+            path.cubicTo(QPointF(9, y - 2), QPointF(12, y + 2), QPointF(18, y))
+            p.drawPath(path)
+    elif name == "edit":
+        p.setPen(_pen(INK, 1.3))
+        p.setBrush(QColor("#f5c862"))
+        p.drawPolygon(_poly((4, 20), (5, 15), (16, 4), (20, 8), (9, 19)))
+        p.drawLine(QPointF(14, 6), QPointF(18, 10))
+    elif name == "document":
+        p.setPen(_pen(INK, 1.2))
+        p.setBrush(QColor("white"))
+        p.drawPolygon(_poly((6, 3), (15, 3), (19, 7), (19, 21), (6, 21)))
+        p.drawLine(QPointF(9, 11), QPointF(16, 11))
+        p.drawLine(QPointF(9, 15), QPointF(16, 15))
     else:
         p.setPen(_pen())
         p.drawRect(QRectF(4, 4, 16, 16))

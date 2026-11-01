@@ -18,11 +18,13 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDockWidget, QFileDialog, 
 from .. import __version__
 from ..library import UNDEFINED, default_boundary_conditions, default_materials
 from ..model import Project
-from ..templates import DEFAULT_TEMPLATE, list_templates, load_template, save_template
+from ..templates import (DEFAULT_TEMPLATE, list_templates, load_template, save_template, set_template_dirs,
+                         user_template_dir)
 from .canvas import ModelCanvas, with_rulers
 from .dialogs import BoundaryDialog, MaterialDialog, SettingsDialog
 from .icons import icon
-from .panels import (BoundariesTab, ComponentsTab, ConvertDialog, ImportDxfDialog, LayersTab, MaterialsTab,
+from .panels import (BoundariesTab, ComponentsTab, ConvertDialog, DocumentsTab, ImportDxfDialog, LayersTab,
+                     MaterialsTab, ToolboxPanel,
                      PropertiesPanel, PsiDialog, ReportView, StyleTab, UCalculator)
 from .results import ResultsView
 
@@ -58,6 +60,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.settings = QSettings("Blixo", "Blixo")
+        set_template_dirs(self._template_dirs())
         self.path = None
         self.dirty = False
         self.undo_stack, self.redo_stack = [], []
@@ -75,7 +78,9 @@ class MainWindow(QMainWindow):
         self._build_central()
         self._build_docks()
         self._build_actions()
+        self._build_toolbox()
         self._build_statusbar()
+        self._update_recent()
 
         self._goto_report = False
         for c in (self.canvas, self.import_canvas):
@@ -92,7 +97,8 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._initial_layout)
 
     def _initial_layout(self):
-        self.resizeDocks([self.lib_dock, self.bc_dock], [340, 300], Qt.Horizontal)
+        self.resizeDocks([self.lib_dock, self.toolbox_dock], [390, 240], Qt.Horizontal)
+        self.resizeDocks([self.toolbox_dock, self.bc_dock], [430, 330], Qt.Vertical)
         self.canvas.zoom_fit()
         self.import_canvas.zoom_fit()
 
@@ -165,6 +171,12 @@ class MainWindow(QMainWindow):
         self.bc_tab = BoundariesTab(lambda: self.set_tool("boundary"), self._new_bc, self._edit_bc, self._delete_bc)
         self.bc_tab.picked.connect(lambda n: setattr(self.canvas, "current_bc", n))
         self.bc_tab.tagChanged.connect(lambda t: setattr(self.canvas, "current_tag", t))
+        self.bc_tab_left = BoundariesTab(lambda: self.set_tool("boundary"), self._new_bc, self._edit_bc,
+                                         self._delete_bc)
+        self.bc_tab_left.picked.connect(lambda n: setattr(self.canvas, "current_bc", n))
+        self.bc_tab_left.tagChanged.connect(lambda t: setattr(self.canvas, "current_tag", t))
+        self.documents_tab = DocumentsTab(lambda p: self.open_path(p), lambda: self.file_open())
+        self.materials_tab.added.connect(lambda n: self.commit(f"Add material {n}"))
         self.components_tab = ComponentsTab()
         self.components_tab.picked.connect(self._select_regions)
         self.style_tab = StyleTab()
@@ -173,8 +185,11 @@ class MainWindow(QMainWindow):
         self.lib_tabs = QTabWidget()
         self.lib_tabs.setTabPosition(QTabWidget.South)
         self.lib_tabs.setDocumentMode(True)
+        self.lib_tabs.tabBar().setExpanding(False)
+        self.lib_tabs.setStyleSheet("QTabBar::tab { padding: 3px 6px; }")
         for w, name in ((self.layers_tab, "Layers"), (self.materials_tab, "Materials"),
-                        (self.components_tab, "Components"), (self.style_tab, "Style")):
+                        (self.bc_tab_left, "Boundaries"), (self.components_tab, "Components"),
+                        (self.style_tab, "Style"), (self.documents_tab, "Documents")):
             self.lib_tabs.addTab(w, name)
         self.lib_dock = QDockWidget("Materials", self)
         self.lib_dock.setObjectName("library")
@@ -225,6 +240,7 @@ class MainWindow(QMainWindow):
         act(m, "save", "Save", self.file_save, QKeySequence.Save, "save")
         act(m, "saveas", "Save as…", self.file_save_as, QKeySequence.SaveAs, "saveas")
         act(m, "savetemplate", "Save as template…", self.save_as_template, None, "template")
+        act(m, "templatedir", "Template folders…", self.choose_template_folder)
         m.addSeparator()
         act(m, "report", "Export report (PDF)…", self.export_report, "Ctrl+P", "report")
         act(m, "exportdxf", "Export DXF…", self.export_dxf)
@@ -261,8 +277,11 @@ class MainWindow(QMainWindow):
 
         m = mb.addMenu("&Insert")
         tools = (("select", "Select", "S", "select"), ("polygon", "Polygon", "P", "polygon"),
-                 ("rect", "Rectangle", "R", "rect"), ("fill", "Fill closed area", "A", "fill"),
-                 ("paint", "Paint material", "M", "paint"), ("boundary", "Boundary conditions", "B", "boundary"))
+                 ("rect", "Rectangle", "R", "rect"), ("ellipse", "Ellipse", "E", "ellipse"),
+                 ("fill", "Fill closed area", "A", "fill"), ("paint", "Assign material", "M", "paint"),
+                 ("cavity", "Air cavity", "C", "cavity"), ("erase", "Erase", "X", "erase"),
+                 ("measure", "Measure distance", "D", "measure"),
+                 ("boundary", "Boundary conditions", "B", "boundary"))
         for tool, text, key, ic in tools:
             act(m, f"tool_{tool}", text, lambda _=False, t=tool: self.set_tool(t), key, ic, True)
         m.addSeparator()
@@ -318,13 +337,27 @@ class MainWindow(QMainWindow):
         self.addToolBarBreak()
         tb2 = QToolBar("Drawing")
         tb2.setObjectName("drawing")
-        for k in ("tool_select", "tool_polygon", "tool_rect", "tool_fill", "tool_paint", None,
+        for k in ("tool_select", "tool_rect", "tool_ellipse", "tool_polygon", "tool_fill", "tool_paint",
+                  "tool_cavity", "tool_erase", "tool_measure", None,
                   "delete", "front", "back", "mirrorh", "mirrorv", "rotate", None,
                   "import", "convert", "tool_boundary", "calculate", "prepare"):
             tb2.addSeparator() if k is None else tb2.addAction(self.actions[k])
         self.addToolBar(tb2)
         for tb in (tb1, tb2):
             tb.setIconSize(tb.iconSize().boundedTo(tb.iconSize()))
+
+    def _build_toolbox(self):
+        self.toolbox = ToolboxPanel(self.actions, self.open_path)
+        self.toolbox_dock = QDockWidget("Toolbox", self)
+        self.toolbox_dock.setObjectName("toolbox")
+        self.toolbox_dock.setWidget(self.toolbox)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.toolbox_dock)
+        self.splitDockWidget(self.toolbox_dock, self.bc_dock, Qt.Vertical)
+        for name in ("&View", "&Window"):
+            m = next(a.menu() for a in self.menuBar().actions() if a.text() == name)
+            first = m.actions()[-1] if name == "&View" else m.actions()[0]
+            m.insertAction(first, self.toolbox_dock.toggleViewAction()) if name == "&Window" else \
+                m.addAction(self.toolbox_dock.toggleViewAction())
 
     def _build_statusbar(self):
         self.status_xy = QLabel()
@@ -341,7 +374,7 @@ class MainWindow(QMainWindow):
 
     def _reset_layout(self):
         for d, area in ((self.lib_dock, Qt.LeftDockWidgetArea), (self.props_dock, Qt.LeftDockWidgetArea),
-                        (self.bc_dock, Qt.RightDockWidgetArea)):
+                        (self.toolbox_dock, Qt.RightDockWidgetArea), (self.bc_dock, Qt.RightDockWidgetArea)):
             d.setFloating(False)
             d.show()
             self.addDockWidget(area, d)
@@ -402,6 +435,7 @@ class MainWindow(QMainWindow):
         self.canvas.refresh()
         self.materials_tab.fill(self.project, self.canvas.current_material)
         self.bc_tab.fill(self.project, self.canvas.current_bc)
+        self.bc_tab_left.fill(self.project, self.canvas.current_bc)
         self.layers_tab.set_project(self.project, self.canvas.hidden_layers)
         self.components_tab.fill(self.project, self.canvas.selected)
         self.props.show_for(self.project, self.canvas.selected)
@@ -478,16 +512,25 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             return
         name = template if isinstance(template, str) else self.settings.value("template", DEFAULT_TEMPLATE)
-        self.set_project(load_template(name if name in list_templates() else DEFAULT_TEMPLATE))
+        ok = name in list_templates() or (str(name).lower().endswith(".blx") and Path(name).is_file())
+        self.set_project(load_template(name if ok else DEFAULT_TEMPLATE))
         self.set_sheet("Model")
 
     def file_open(self, path=None):
         if not self._confirm_discard():
             return
+        template, units = None, "auto"
         if not path:
-            path, _ = QFileDialog.getOpenFileName(self, "Open project", self.settings.value("dir", ""), FILE_FILTER)
+            dlg = ImportDxfDialog(self, self.settings.value("dir", ""),
+                                  self.settings.value("template", DEFAULT_TEMPLATE), projects=True)
+            if dlg.exec() != QDialog.Accepted:
+                return
+            path, template, units = dlg.chosen()
         if not path:
             return
+        if str(path).lower().endswith(".dxf"):
+            self.dirty = False  # already confirmed above
+            return self.import_dxf(path, template, units if units else "auto")
         try:
             p = Project.load(path)
         except Exception as e:  # noqa: BLE001
@@ -498,6 +541,7 @@ class MainWindow(QMainWindow):
         for k, v in default_boundary_conditions().items():
             p.boundary_conditions.setdefault(k, v)
         self.settings.setValue("dir", str(Path(path).parent))
+        self._add_recent(path)
         self.set_project(p, path)
         self.set_sheet("Model" if p.regions or not p.import_lines else "Import")
 
@@ -505,6 +549,7 @@ class MainWindow(QMainWindow):
         if not self.path:
             return self.file_save_as()
         self.project.save(self.path)
+        self._add_recent(self.path)
         self.dirty = False
         self._set_title()
         self.statusBar().showMessage(f"Saved {self.path}", 5000)
@@ -527,6 +572,59 @@ class MainWindow(QMainWindow):
         if ok and name.strip():
             path = save_template(self.project, name.strip())
             self.statusBar().showMessage(f"Template saved: {path}", 8000)
+
+    # ------------------------------------------------- templates and recent
+    def _template_dirs(self):
+        v = self.settings.value("template_dirs", [])
+        if isinstance(v, str):
+            v = [v] if v else []
+        return [d for d in (v or []) if d]
+
+    def choose_template_folder(self):
+        dirs = self._template_dirs()
+        msg = ("Blixo lists templates from its own folder, your saved templates in\n"
+               f"{user_template_dir()}\nand these extra folders:\n\n" + ("\n".join(dirs) or "(none)") +
+               "\n\nAdd a folder with templates (.blx)?")
+        box = QMessageBox(QMessageBox.Question, "Template folders", msg, parent=self)
+        add = box.addButton("Add folder…", QMessageBox.AcceptRole)
+        clear = box.addButton("Clear extra folders", QMessageBox.DestructiveRole) if dirs else None
+        box.addButton(QMessageBox.Close)
+        box.exec()
+        if box.clickedButton() is add:
+            d = QFileDialog.getExistingDirectory(self, "Template folder", dirs[-1] if dirs else "")
+            if d and d not in dirs:
+                dirs.append(d)
+        elif clear is not None and box.clickedButton() is clear:
+            dirs = []
+        else:
+            return
+        self.settings.setValue("template_dirs", dirs)
+        set_template_dirs(dirs)
+        self.statusBar().showMessage(f"{len(list_templates())} templates available", 6000)
+
+    def _recent(self):
+        v = self.settings.value("recent", [])
+        if isinstance(v, str):
+            v = [v] if v else []
+        return [p for p in (v or []) if p and Path(p).exists()]
+
+    def _add_recent(self, path):
+        path = str(Path(path).resolve())
+        r = [p for p in self._recent() if p != path]
+        self.settings.setValue("recent", [path] + r[:11])
+        self._update_recent()
+
+    def _update_recent(self):
+        r = self._recent()
+        if hasattr(self, "toolbox"):
+            self.toolbox.set_recent(r)
+        self.documents_tab.set_recent(r)
+
+    def open_path(self, path):
+        if str(path).lower().endswith(".dxf"):
+            self.import_dxf(path, self.settings.value("template", DEFAULT_TEMPLATE))
+        else:
+            self.file_open(path)
 
     def closeEvent(self, ev):
         if self._confirm_discard():
@@ -571,6 +669,7 @@ class MainWindow(QMainWindow):
         project.name = Path(path).stem
         self.settings.setValue("dxfdir", str(Path(path).parent))
         self.settings.setValue("template", template)
+        self._add_recent(path)
         self.set_project(project)
         self.dirty = True
         self._set_title()
@@ -664,7 +763,9 @@ class MainWindow(QMainWindow):
         for k, a in self.actions.items():
             if k.startswith("tool_"):
                 a.setChecked(k == f"tool_{tool}")
-        if self.sheet() == "Import" and tool in ("select", "fill", "paint"):
+        if hasattr(self, "toolbox"):
+            self.toolbox.set_current_tool(tool)
+        if self.sheet() == "Import" and tool in ("select", "fill", "paint", "cavity", "erase", "measure"):
             target = self.import_canvas
         else:
             target = self.canvas
@@ -674,7 +775,7 @@ class MainWindow(QMainWindow):
         if tool == "boundary":
             self.bc_dock.show()
             self.bc_dock.raise_()
-        elif tool in ("fill", "paint", "rect", "polygon"):
+        elif tool in ("fill", "paint", "rect", "ellipse", "polygon"):
             self.lib_tabs.setCurrentWidget(self.materials_tab)
         target.setFocus()
 

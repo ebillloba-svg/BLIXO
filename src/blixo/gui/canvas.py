@@ -215,7 +215,7 @@ class ModelCanvas(SheetCanvas):
     changed = Signal(str)  # description of the edit, for undo
     selectionChanged = Signal(object)  # list of region indices
 
-    TOOLS = ("select", "rect", "polygon", "fill", "paint", "boundary")
+    TOOLS = ("select", "rect", "ellipse", "polygon", "fill", "paint", "cavity", "erase", "measure", "boundary")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -234,6 +234,7 @@ class ModelCanvas(SheetCanvas):
         self._bsegs = []
         self._hover_seg = None
         self._faces = None
+        self._measured = None
 
     # ---------------------------------------------------------------- setup
     def set_project(self, project):
@@ -246,7 +247,7 @@ class ModelCanvas(SheetCanvas):
         self._faces = None
 
     def set_tool(self, tool):
-        if self.import_mode and tool not in ("select", "fill", "paint"):
+        if self.import_mode and tool not in ("select", "fill", "paint", "cavity", "erase", "measure"):
             tool = "select"
         self.tool = tool
         self._draft = []
@@ -255,6 +256,10 @@ class ModelCanvas(SheetCanvas):
         hints = {
             "select": "Click to select, drag to move, drag a corner to reshape. Delete removes.",
             "rect": "Click two opposite corners, or type coordinates in the box below.",
+            "ellipse": "Click two opposite corners of the box around the ellipse.",
+            "cavity": "Click a region to make it an unventilated air cavity.",
+            "erase": "Click a region to delete it.",
+            "measure": "Click two points to measure the distance between them.",
             "polygon": "Click the corners; double-click or Enter closes the shape, Esc cancels.",
             "fill": "Click inside a closed area of the imported drawing to fill it with the current material.",
             "paint": "Click a region to give it the current material.",
@@ -312,8 +317,32 @@ class ModelCanvas(SheetCanvas):
         p, _ = self.snap(sp)
         if self.tool == "select" and ev.button() == Qt.LeftButton:
             self._press_select(sp, p, ev)
-        elif self.tool == "rect" and ev.button() == Qt.LeftButton:
+        elif self.tool in ("rect", "ellipse") and ev.button() == Qt.LeftButton:
             self.add_point(p)
+        elif self.tool == "measure" and ev.button() == Qt.LeftButton:
+            self._draft.append((p.x(), p.y()))
+            if len(self._draft) == 2:
+                (x0, y0), (x1, y1) = self._draft
+                self._measured = self._draft
+                self._draft = []
+                self.message.emit(f"Distance {math.hypot(x1 - x0, y1 - y0):.3f} mm   "
+                                  f"(dx {x1 - x0:.3f}, dy {y1 - y0:.3f})")
+            else:
+                self._measured = None
+        elif self.tool == "erase" and ev.button() == Qt.LeftButton:
+            hit = self.region_at(sp)
+            if hit is not None:
+                self.selected = [hit]
+                self.delete_selected()
+        elif self.tool == "cavity" and ev.button() == Qt.LeftButton:
+            hit = self.region_at(sp)
+            cav = next((n for n, m in self.project.materials.items() if m.kind == "cavity"
+                        and n == "Unventilated air cavity"), None) or next(
+                (n for n, m in self.project.materials.items() if m.kind == "cavity"), None)
+            if hit is not None and cav:
+                self.project.regions[hit].material = cav
+                self.refresh()
+                self.changed.emit("Air cavity")
         elif self.tool == "polygon":
             if ev.button() == Qt.LeftButton:
                 self.add_point(p)
@@ -343,7 +372,7 @@ class ModelCanvas(SheetCanvas):
         if self._do_pan(ev):
             return
         sp = self.mapToScene(ev.position().toPoint())
-        p, kind = self.snap(sp) if self.tool in ("select", "rect", "polygon") else (sp, "")
+        p, kind = self.snap(sp) if self.tool in ("select", "rect", "ellipse", "polygon", "measure") else (sp, "")
         self._cursor, self._snap_kind = p, kind
         if self.tool == "boundary":
             self._hover_seg = self._segment_at(sp)
@@ -375,7 +404,17 @@ class ModelCanvas(SheetCanvas):
 
     # -------------------------------------------------------------- editing
     def add_point(self, p: QPointF):
-        if self.tool == "rect":
+        if self.tool == "ellipse":
+            self._draft.append((p.x(), p.y()))
+            if len(self._draft) == 2:
+                (x0, y0), (x1, y1) = self._draft
+                self._draft = []
+                cx, cy, rx, ry = (x0 + x1) / 2, (y0 + y1) / 2, abs(x1 - x0) / 2, abs(y1 - y0) / 2
+                if rx > 1e-9 and ry > 1e-9:
+                    n = 48
+                    self._new_region([(cx + rx * math.cos(2 * math.pi * k / n), cy + ry * math.sin(2 * math.pi * k / n))
+                                      for k in range(n)])
+        elif self.tool == "rect":
             self._draft.append((p.x(), p.y()))
             if len(self._draft) == 2:
                 (x0, y0), (x1, y1) = self._draft
@@ -593,15 +632,22 @@ class ModelCanvas(SheetCanvas):
             painter.setPen(pen)
             painter.setBrush(Qt.NoBrush)
             pts = list(self._draft) + ([(self._cursor.x(), self._cursor.y())] if self._cursor else [])
-            if self.tool == "rect" and len(pts) == 2:
+            if self.tool in ("rect", "ellipse") and len(pts) == 2:
                 (x0, y0), (x1, y1) = pts
-                painter.drawRect(QRectF(QPointF(x0, y0), QPointF(x1, y1)).normalized())
+                r = QRectF(QPointF(x0, y0), QPointF(x1, y1)).normalized()
+                painter.drawEllipse(r) if self.tool == "ellipse" else painter.drawRect(r)
             else:
                 path = QPainterPath(QPointF(*pts[0]))
                 for q in pts[1:]:
                     path.lineTo(QPointF(*q))
                 painter.drawPath(path)
-        if self._cursor is not None and self._snap_kind and self.tool in ("rect", "polygon", "select"):
+        if self._measured and self.tool == "measure":
+            pen = QPen(QColor("#e0512f"), 1.5, Qt.DashLine)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            painter.drawLine(QPointF(*self._measured[0]), QPointF(*self._measured[1]))
+        if self._cursor is not None and self._snap_kind and self.tool in ("rect", "ellipse", "polygon", "select",
+                                                                            "measure"):
             s = 5 * px
             c = self._cursor
             pen = QPen(QColor({"vertex": "#00a050", "edge": "#ff7a00", "grid": "#8890a0"}[self._snap_kind]), 1.5)
