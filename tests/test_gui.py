@@ -90,3 +90,24 @@ def test_menu_actions_pass_no_arguments(app, monkeypatch):
     assert calls == [("import_dxf", ()), ("file_open", ()), ("file_new", ())]
     w.dirty = False
     w.close()
+
+
+def test_assign_on_import_sheet_then_keep(app, tmp_path):
+    from dxf_fixture import make_profile_dxf
+
+    from blixo.dxf_import import find_faces, unassigned_faces
+    from blixo.gui.app import MainWindow
+
+    path = tmp_path / "p.dxf"
+    make_profile_dxf(str(path))
+    w = MainWindow()
+    w.import_dxf(str(path), "Window frames (ISO 10077-2)", None)
+    assert w.import_canvas.tool == "fill"
+    w._on_material_pick("Panel")
+    w.import_canvas.fill_at(150, 30)  # the glass area becomes a panel
+    assert [r.material for r in w.project.regions] == ["Panel"]
+    rest = unassigned_faces(w.project, find_faces(w.project.import_lines))
+    assert len(rest) == 4
+    assert "Panel" in w.project.materials
+    w.dirty = False
+    w.close()

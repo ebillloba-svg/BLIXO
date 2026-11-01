@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-from .library import AIR_CAVITY, UNDEFINED, default_boundary_conditions, default_materials
+from .library import default_boundary_conditions, default_materials
 from .model import Project
 
 BUNDLED = Path(__file__).resolve().parent / "data" / "templates"
@@ -51,7 +51,7 @@ def load_template(name: str) -> Project:
                 layer_materials=dict(t.layer_materials), mesh=t.mesh, psi_references=list(t.psi_references),
                 author=t.author)
     for k, v in default_materials().items():
-        if k in (UNDEFINED, AIR_CAVITY):
+        if v.category == "Default":
             p.materials.setdefault(k, v)
     if "Adiabatic" not in p.boundary_conditions:
         p.boundary_conditions["Adiabatic"] = default_boundary_conditions()["Adiabatic"]

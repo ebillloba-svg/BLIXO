@@ -19,7 +19,7 @@ import ezdxf
 import numpy as np
 import shapely
 from ezdxf import path as ezpath
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import Point, Polygon
 from shapely.ops import polygonize, unary_union
 
 _CURVES = {"LINE", "LWPOLYLINE", "POLYLINE", "ARC", "CIRCLE", "ELLIPSE", "SPLINE"}
@@ -172,6 +172,21 @@ def faces_to_regions(project, faces, solid_material, cavity_material=None, use_l
         add_face(project, f, mat)
         n += 1
     return n
+
+
+def unassigned_faces(project, faces):
+    """Faces not already covered by a region of the project."""
+    from .geometry import region_polygons
+    covered = [g for g in region_polygons(project) if not g.is_empty]
+    if not covered:
+        return list(faces)
+    tree = shapely.STRtree(covered)
+    out = []
+    for f in faces:
+        rp = f.polygon.representative_point()
+        if len(tree.query(rp, predicate="within")) == 0:
+            out.append(f)
+    return out
 
 
 def material_for_layer(project, layer):

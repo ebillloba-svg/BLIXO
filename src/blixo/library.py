@@ -98,6 +98,7 @@ _CAVITIES = [
 
 UNDEFINED = "Undefined material"
 AIR_CAVITY = "Unventilated air cavity"
+PANEL = "Panel"
 
 
 def default_materials() -> dict:
@@ -106,6 +107,8 @@ def default_materials() -> dict:
                             source="Placeholder: assign a real material before calculating"),
         AIR_CAVITY: Material(AIR_CAVITY, 0.025, category="Default", color="#ffffff", kind="cavity",
                              source="Equivalent conductivity per EN ISO 10077-2"),
+        PANEL: Material(PANEL, 0.035, category="Default", color="#3f6fd8",
+                        source="Insulation panel replacing the glazing, EN ISO 10077-2 (λ = 0.035)"),
     }
     for name, lam, cat, color, rho, cp in _MATERIALS:
         out[name] = Material(name=name, conductivity=lam, category=cat, color=color,

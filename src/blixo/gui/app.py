@@ -19,7 +19,7 @@ from .. import __version__
 from ..library import UNDEFINED, default_boundary_conditions, default_materials
 from ..model import Project
 from ..templates import DEFAULT_TEMPLATE, list_templates, load_template, save_template
-from .canvas import ImportCanvas, ModelCanvas, with_rulers
+from .canvas import ModelCanvas, with_rulers
 from .dialogs import BoundaryDialog, MaterialDialog, SettingsDialog
 from .icons import icon
 from .panels import (BoundariesTab, ComponentsTab, ConvertDialog, ImportDxfDialog, LayersTab, MaterialsTab,
@@ -68,7 +68,8 @@ class MainWindow(QMainWindow):
         self._state = None
 
         self.canvas = ModelCanvas()
-        self.import_canvas = ImportCanvas()
+        self.import_canvas = ModelCanvas()
+        self.import_canvas.import_mode = True
         self.results = ResultsView()
         self.report = ReportView(self.export_report)
         self._build_central()
@@ -76,9 +77,10 @@ class MainWindow(QMainWindow):
         self._build_actions()
         self._build_statusbar()
 
-        self.canvas.changed.connect(self._on_edit)
-        self.canvas.selectionChanged.connect(self._on_selection)
+        self._goto_report = False
         for c in (self.canvas, self.import_canvas):
+            c.changed.connect(self._on_edit)
+            c.selectionChanged.connect(self._on_selection)
             c.cursorMoved.connect(lambda x, y, k: self.status_xy.setText(
                 f"x {x:.2f}  y {y:.2f} mm" + (f"  [{k}]" if k else "")))
             c.message.connect(lambda m: self.statusBar().showMessage(m, 10000))
@@ -90,7 +92,7 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._initial_layout)
 
     def _initial_layout(self):
-        self.resizeDocks([self.lib_dock], [340], Qt.Horizontal)
+        self.resizeDocks([self.lib_dock, self.bc_dock], [340, 300], Qt.Horizontal)
         self.canvas.zoom_fit()
         self.import_canvas.zoom_fit()
 
@@ -172,7 +174,7 @@ class MainWindow(QMainWindow):
         self.lib_tabs.setTabPosition(QTabWidget.South)
         self.lib_tabs.setDocumentMode(True)
         for w, name in ((self.layers_tab, "Layers"), (self.materials_tab, "Materials"),
-                        (self.bc_tab, "Boundaries"), (self.components_tab, "Components"), (self.style_tab, "Style")):
+                        (self.components_tab, "Components"), (self.style_tab, "Style")):
             self.lib_tabs.addTab(w, name)
         self.lib_dock = QDockWidget("Materials", self)
         self.lib_dock.setObjectName("library")
@@ -180,6 +182,11 @@ class MainWindow(QMainWindow):
         self.lib_tabs.currentChanged.connect(lambda i: self.lib_dock.setWindowTitle(self.lib_tabs.tabText(i)))
         self.lib_tabs.setCurrentWidget(self.materials_tab)
         self.addDockWidget(Qt.LeftDockWidgetArea, self.lib_dock)
+
+        self.bc_dock = QDockWidget("Boundary conditions", self)
+        self.bc_dock.setObjectName("boundaries")
+        self.bc_dock.setWidget(self.bc_tab)
+        self.addDockWidget(Qt.RightDockWidgetArea, self.bc_dock)
 
         self.props = PropertiesPanel()
         self.props.edited.connect(self._props_edited)
@@ -237,7 +244,7 @@ class MainWindow(QMainWindow):
         act(m, "cut", "Cut", self.cut, QKeySequence.Cut, "cut")
         act(m, "copy", "Copy", self.copy, QKeySequence.Copy, "copy")
         act(m, "paste", "Paste", self.paste, QKeySequence.Paste, "paste")
-        act(m, "delete", "Delete", self.canvas.delete_selected, QKeySequence.Delete, "delete")
+        act(m, "delete", "Delete", lambda: self._active_canvas().delete_selected(), QKeySequence.Delete, "delete")
         act(m, "selectall", "Select all", self._select_all, QKeySequence.SelectAll)
 
         m = mb.addMenu("&View")
@@ -250,6 +257,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(self.lib_dock.toggleViewAction())
         m.addAction(self.props_dock.toggleViewAction())
+        m.addAction(self.bc_dock.toggleViewAction())
 
         m = mb.addMenu("&Insert")
         tools = (("select", "Select", "S", "select"), ("polygon", "Polygon", "P", "polygon"),
@@ -279,6 +287,7 @@ class MainWindow(QMainWindow):
 
         m = mb.addMenu("&Results")
         act(m, "calculate", "Calculate", self.calculate, "F5", "calculate")
+        act(m, "prepare", "Prepare report", self.prepare_report, "F6", "report")
         m.addSeparator()
         from ..plotting import VIEWS
         for k, v in VIEWS.items():
@@ -289,6 +298,7 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Window")
         m.addAction(self.lib_dock.toggleViewAction())
         m.addAction(self.props_dock.toggleViewAction())
+        m.addAction(self.bc_dock.toggleViewAction())
         act(m, "resetlayout", "Reset layout", self._reset_layout)
 
         m = mb.addMenu("&Help")
@@ -308,8 +318,9 @@ class MainWindow(QMainWindow):
         self.addToolBarBreak()
         tb2 = QToolBar("Drawing")
         tb2.setObjectName("drawing")
-        for k in ("tool_select", "tool_polygon", "tool_rect", "tool_fill", "tool_paint", "tool_boundary", None,
-                  "delete", "front", "back", "mirrorh", "mirrorv", "rotate", None, "convert"):
+        for k in ("tool_select", "tool_polygon", "tool_rect", "tool_fill", "tool_paint", None,
+                  "delete", "front", "back", "mirrorh", "mirrorv", "rotate", None,
+                  "import", "convert", "tool_boundary", "calculate", "prepare"):
             tb2.addSeparator() if k is None else tb2.addAction(self.actions[k])
         self.addToolBar(tb2)
         for tb in (tb1, tb2):
@@ -329,10 +340,11 @@ class MainWindow(QMainWindow):
             self.statusBar().addPermanentWidget(w)
 
     def _reset_layout(self):
-        for d in (self.lib_dock, self.props_dock):
+        for d, area in ((self.lib_dock, Qt.LeftDockWidgetArea), (self.props_dock, Qt.LeftDockWidgetArea),
+                        (self.bc_dock, Qt.RightDockWidgetArea)):
             d.setFloating(False)
             d.show()
-            self.addDockWidget(Qt.LeftDockWidgetArea, d)
+            self.addDockWidget(area, d)
 
     # ------------------------------------------------------------ sheets
     def set_sheet(self, name):
@@ -384,6 +396,10 @@ class MainWindow(QMainWindow):
         self._set_title()
 
     def _refresh_panels(self):
+        self.import_canvas.current_material = self.canvas.current_material
+        self.import_canvas.current_bc = self.canvas.current_bc
+        self.import_canvas.refresh()
+        self.canvas.refresh()
         self.materials_tab.fill(self.project, self.canvas.current_material)
         self.bc_tab.fill(self.project, self.canvas.current_bc)
         self.layers_tab.set_project(self.project, self.canvas.hidden_layers)
@@ -392,8 +408,9 @@ class MainWindow(QMainWindow):
         n = len(self.project.import_lines)
         layers = len({ln["layer"] for ln in self.project.import_lines})
         self.import_info.setText(
-            f"{n} lines on {layers} layers from {self.project.import_source or 'the drawing'}. "
-            "Use Convert to model, or fill areas one by one on the Model sheet with the fill tool."
+            f"{n} lines on {layers} layers from {self.project.import_source or 'the drawing'}.  "
+            "1) Pick a material and click areas with the fill tool (A).  2) Convert to model.  "
+            "3) Boundary conditions.  4) Calculate.  5) Report."
             if n else "No drawing imported. Use File > Import DXF.")
 
     def _snapshot(self):
@@ -558,6 +575,7 @@ class MainWindow(QMainWindow):
         self.dirty = True
         self._set_title()
         self.set_sheet("Import")
+        self.set_tool("fill")
         self.import_canvas.zoom_fit()
         self.canvas.zoom_fit()
 
@@ -594,7 +612,7 @@ class MainWindow(QMainWindow):
         if not self.project.import_lines:
             QMessageBox.information(self, "Blixo", "Import a DXF drawing first (File > Import DXF).")
             return
-        from ..dxf_import import faces_to_regions, find_faces
+        from ..dxf_import import faces_to_regions, find_faces, unassigned_faces
         visible = sorted({ln["layer"] for ln in self.project.import_lines} - self.canvas.hidden_layers)
         dlg = ConvertDialog(self.project, visible, self)
         if dlg.exec() != QDialog.Accepted:
@@ -602,11 +620,16 @@ class MainWindow(QMainWindow):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             faces = find_faces(self.project.import_lines, layers=dlg.layers())
-            if dlg.replace.isChecked():
+            if not dlg.keep.isChecked():
                 self.project.regions = []
-            n = faces_to_regions(self.project, faces, dlg.solid.currentText(),
+            elif self.project.regions:
+                faces = unassigned_faces(self.project, faces)
+            n = len(self.project.regions)
+            if dlg.add_rest.isChecked():
+                faces_to_regions(self.project, faces, dlg.solid.currentText(),
                                  dlg.cavity.currentText() if dlg.nesting.isChecked() else None,
                                  use_layers=dlg.use_layers.isChecked())
+            n = len(self.project.regions)
         finally:
             QApplication.restoreOverrideCursor()
         if n == 0:
@@ -614,17 +637,20 @@ class MainWindow(QMainWindow):
                                 "converted; close them or draw the regions with the polygon tool.")
             return
         self.canvas.selected = []
+        self.canvas.show_import = False
+        self.style_tab.drawing.blockSignals(True)
+        self.style_tab.drawing.setChecked(False)
+        self.style_tab.drawing.blockSignals(False)
         self.commit("Convert to model")
         self.set_sheet("Model")
         self.canvas.zoom_fit()
         undefined = sum(1 for r in self.project.regions if r.material == UNDEFINED)
-        msg = f"Created {n} regions."
+        msg = f"The model has {n} regions. Next: pick boundary conditions on the right and click the outer edges."
         if undefined:
             msg += (f" {undefined} still have 'Undefined material' (red): pick a material and click them "
                     "with the paint tool (M).")
         self.statusBar().showMessage(msg, 20000)
-        if undefined:
-            self.set_tool("paint")
+        self.set_tool("paint" if undefined else "boundary")
 
     def _layers_visibility(self):
         hidden = self.layers_tab.hidden()
@@ -638,14 +664,19 @@ class MainWindow(QMainWindow):
         for k, a in self.actions.items():
             if k.startswith("tool_"):
                 a.setChecked(k == f"tool_{tool}")
-        self.canvas.set_tool(tool)
-        if self.sheet() != "Model":
-            self.set_sheet("Model")
+        if self.sheet() == "Import" and tool in ("select", "fill", "paint"):
+            target = self.import_canvas
+        else:
+            target = self.canvas
+            if self.sheet() != "Model":
+                self.set_sheet("Model")
+        target.set_tool(tool)
         if tool == "boundary":
-            self.lib_tabs.setCurrentWidget(self.bc_tab)
+            self.bc_dock.show()
+            self.bc_dock.raise_()
         elif tool in ("fill", "paint", "rect", "polygon"):
             self.lib_tabs.setCurrentWidget(self.materials_tab)
-        self.canvas.setFocus()
+        target.setFocus()
 
     def _apply_style(self):
         s = self.style_tab
@@ -686,6 +717,11 @@ class MainWindow(QMainWindow):
         self.components_tab.fill(self.project, self.canvas.selected)
 
     def _on_selection(self, sel):
+        src = self.sender()
+        if isinstance(src, ModelCanvas):
+            other = self.import_canvas if src is self.canvas else self.canvas
+            other.selected = list(sel)
+            other.refresh()
         self.props.show_for(self.project, sel)
         self.components_tab.fill(self.project, sel)
 
@@ -734,6 +770,7 @@ class MainWindow(QMainWindow):
     # --------------------------------------------------------- materials
     def _on_material_pick(self, name):
         self.canvas.current_material = name
+        self.import_canvas.current_material = name
         self.statusBar().showMessage(f"Current material: {name}", 4000)
 
     def _apply_material(self):
@@ -879,6 +916,19 @@ class MainWindow(QMainWindow):
     def _on_done(self, res):
         self._end_thread()
         self.set_results(self._calc_project, res)
+        if self._goto_report:
+            self._goto_report = False
+            self.set_sheet("Report")
+
+    def prepare_report(self):
+        """Show the report sheet, calculating first if needed."""
+        if self.res is None:
+            self._goto_report = True
+            self.calculate()
+            if self._thread is None:  # calculation could not start
+                self._goto_report = False
+            return
+        self.set_sheet("Report")
 
     def set_results(self, project, res):
         self._calc_project = project

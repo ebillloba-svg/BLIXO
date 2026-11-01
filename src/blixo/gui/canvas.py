@@ -211,25 +211,6 @@ class SheetCanvas(QGraphicsView):
             painter.drawPath(path)
 
 
-class ImportCanvas(SheetCanvas):
-    """Read-only view of the imported CAD drawing."""
-
-    def mousePressEvent(self, ev):
-        self._start_pan(ev)
-
-    def mouseMoveEvent(self, ev):
-        if self._do_pan(ev):
-            return
-        p = self.mapToScene(ev.position().toPoint())
-        self.cursorMoved.emit(p.x(), p.y(), "")
-
-    def mouseReleaseEvent(self, ev):
-        self._end_pan()
-
-    def drawForeground(self, painter, rect):
-        self.draw_linework(painter)
-
-
 class ModelCanvas(SheetCanvas):
     changed = Signal(str)  # description of the edit, for undo
     selectionChanged = Signal(object)  # list of region indices
@@ -246,6 +227,7 @@ class ModelCanvas(SheetCanvas):
         self.current_bc = None
         self.current_tag = ""
         self.show_outlines = True
+        self.import_mode = False  # the Import sheet: drawing on top, only select/fill/paint
         self._drag = None
         self._draft = []
         self._snap_kind = ""
@@ -264,6 +246,8 @@ class ModelCanvas(SheetCanvas):
         self._faces = None
 
     def set_tool(self, tool):
+        if self.import_mode and tool not in ("select", "fill", "paint"):
+            tool = "select"
         self.tool = tool
         self._draft = []
         self._hover_seg = None
@@ -564,15 +548,18 @@ class ModelCanvas(SheetCanvas):
         for r in self.project.regions:
             m = self.project.materials.get(r.material)
             path = region_path(r)
-            painter.setBrush(QBrush(QColor(m.color if m else "#cccccc")))
-            painter.setPen(outline if self.show_outlines else Qt.NoPen)
+            color = QColor(m.color if m else "#cccccc")
+            if self.import_mode:
+                color.setAlphaF(0.75)
+            painter.setBrush(QBrush(color))
+            painter.setPen(outline if (self.show_outlines and not self.import_mode) else Qt.NoPen)
             painter.drawPath(path)
             if m is not None and m.kind == "cavity":
                 painter.setBrush(QBrush(QColor("#7fb2e6"), Qt.Dense6Pattern))
                 painter.setPen(Qt.NoPen)
                 painter.drawPath(path)
-        self.draw_linework(painter, faint=bool(self.project.regions))
-        for k, (a, b) in enumerate(self._bsegs):
+        self.draw_linework(painter, faint=bool(self.project.regions) and not self.import_mode)
+        for k, (a, b) in enumerate([] if self.import_mode else self._bsegs):
             idx = self.segment_assignment(a, b)
             bc = self.project.boundary_conditions.get(self.project.assignments[idx].bc) if idx is not None else None
             if bc is None or bc.kind == "adiabatic":
