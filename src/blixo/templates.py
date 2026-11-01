@@ -44,7 +44,9 @@ def list_templates() -> dict:
     out = {}
     for d in template_dirs():
         if d.is_dir():
-            for f in sorted(d.glob("*.blx")):
+            for f in sorted([*d.glob("*.blx"), *d.glob("*.flt")]):
+                if f.suffix.lower() == ".flt" and f.stem in out and out[f.stem].suffix.lower() == ".blx":
+                    continue  # an imported copy already exists
                 out[f.stem] = f
     if DEFAULT_TEMPLATE not in out:
         out[DEFAULT_TEMPLATE] = None
@@ -53,7 +55,8 @@ def list_templates() -> dict:
 
 def load_template(name) -> Project:
     """A new, empty project based on a template name or a .blx file path."""
-    if isinstance(name, Path) or (isinstance(name, str) and name.lower().endswith(".blx") and Path(name).is_file()):
+    if isinstance(name, Path) or (isinstance(name, str) and name.lower().endswith((".blx", ".flt"))
+                                  and Path(name).is_file()):
         path = Path(name)
     else:
         path = list_templates().get(name)
@@ -62,7 +65,11 @@ def load_template(name) -> Project:
         p.materials = default_materials()
         p.boundary_conditions = default_boundary_conditions()
         return p
-    t = Project.load(path)
+    if path.suffix.lower() == ".flt":
+        from .flt_import import flt_to_template
+        t = flt_to_template(path)
+    else:
+        t = Project.load(path)
     p = Project(materials=t.materials, boundary_conditions=t.boundary_conditions,
                 layer_materials=dict(t.layer_materials), mesh=t.mesh, psi_references=list(t.psi_references),
                 author=t.author)
@@ -84,3 +91,13 @@ def save_template(project: Project, name: str) -> Path:
     path = d / f"{safe}.blx"
     t.save(path)
     return path
+
+
+def import_flt_templates(paths) -> list:
+    """Convert Flixo .flt files to Blixo templates in the user's template folder."""
+    from .flt_import import flt_to_template
+    out = []
+    for f in paths:
+        t = flt_to_template(f)
+        out.append(save_template(t, Path(f).stem))
+    return out

@@ -34,7 +34,7 @@ class ImportDxfDialog(QFileDialog):
         self.template.setMinimumContentsLength(28)
         self._fill_templates(template)
         browse = QPushButton("Browse…")
-        browse.setToolTip("Use a template file (.blx) from another folder")
+        browse.setToolTip("Use a template file (.blx, or a Flixo .flt template) from another folder")
         browse.clicked.connect(self._browse)
         trow = QHBoxLayout()
         trow.setContentsMargins(0, 0, 0, 0)
@@ -61,7 +61,7 @@ class ImportDxfDialog(QFileDialog):
             self.template.addItem(name, str(path) if path else name)
             if path:
                 self.template.setItemData(self.template.count() - 1, str(path), Qt.ToolTipRole)
-        if isinstance(current, str) and current.lower().endswith(".blx"):
+        if isinstance(current, str) and current.lower().endswith((".blx", ".flt")):
             self._add_file(current)
         elif self.template.findText(str(current)) >= 0:
             self.template.setCurrentText(str(current))
@@ -76,7 +76,9 @@ class ImportDxfDialog(QFileDialog):
         self.template.setCurrentIndex(i)
 
     def _browse(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Choose template", "", "Blixo template (*.blx);;All files (*)")
+        path, _ = QFileDialog.getOpenFileName(self, "Choose template", "",
+                                              "Templates (*.blx *.flt);;Blixo template (*.blx);;"
+                                              "Flixo template (*.flt);;All files (*)")
         if path:
             self._add_file(path)
 
@@ -84,7 +86,7 @@ class ImportDxfDialog(QFileDialog):
         files = self.selectedFiles()
         data = self.template.currentData()
         name = self.template.currentText()
-        template = data if data and str(data).lower().endswith(".blx") else name
+        template = data if data and str(data).lower().endswith((".blx", ".flt")) else name
         return (files[0] if files else None, template, self.units.currentData())
 
 
@@ -250,8 +252,8 @@ def _tree(headers):
 class MaterialsTab(QWidget):
     """Project materials (Default and Additional) above the material database.
 
-    Additional holds the materials this project uses, maps to drawing layers or
-    that the user took from the database. Double-click a database entry to add it.
+    Additional holds the materials this project uses, maps to drawing layers,
+    brings from its template, or that the user took from the database. Double-click a database entry to add it.
     """
     picked = Signal(str)
     added = Signal(str)
@@ -305,7 +307,11 @@ class MaterialsTab(QWidget):
         p = self._project
         if p is None:
             return []
-        names = [r.material for r in p.regions] + list(p.layer_materials.values()) + sorted(self._added)
+        # materials used, mapped to layers, added by the user, or brought in by the
+        # template that are not part of the built-in database
+        custom = [n for n, m in p.materials.items()
+                  if n not in self._database or m.category != self._database[n].category]
+        names = [r.material for r in p.regions] + list(p.layer_materials.values()) + custom + sorted(self._added)
         out = []
         for n in names:
             m = p.materials.get(n)

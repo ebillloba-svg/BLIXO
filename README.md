@@ -48,6 +48,11 @@ with temperature, isotherm, heat-flux and infrared-style plots and a PDF report.
    dialogs and under **File → New from template**. **Browse…** in those dialogs picks a template
    file from anywhere, and **File → Template folders…** adds a shared folder (for example an
    office network drive) whose templates are always listed.
+6. **Flixo templates (.flt)**: **File → Import Flixo templates (.flt)…** reads the materials
+   (conductivity, colour) and boundary conditions (temperature, surface resistance) from your
+   own .flt files and saves them as Blixo templates. A .flt file in a template folder, or picked
+   with **Browse…**, also works directly. Drawings, reports and other content in the file are
+   not read.
 
 The Model screen has the project materials (Default and Additional) above the material
 database on the left (double-click a database entry to add it), and a **Toolbox** on the right

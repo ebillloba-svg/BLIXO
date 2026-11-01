@@ -241,6 +241,7 @@ class MainWindow(QMainWindow):
         act(m, "saveas", "Save as…", self.file_save_as, QKeySequence.SaveAs, "saveas")
         act(m, "savetemplate", "Save as template…", self.save_as_template, None, "template")
         act(m, "templatedir", "Template folders…", self.choose_template_folder)
+        act(m, "importflt", "Import Flixo templates (.flt)…", self.import_flt, None, "template")
         m.addSeparator()
         act(m, "report", "Export report (PDF)…", self.export_report, "Ctrl+P", "report")
         act(m, "exportdxf", "Export DXF…", self.export_dxf)
@@ -512,7 +513,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_discard():
             return
         name = template if isinstance(template, str) else self.settings.value("template", DEFAULT_TEMPLATE)
-        ok = name in list_templates() or (str(name).lower().endswith(".blx") and Path(name).is_file())
+        ok = name in list_templates() or (str(name).lower().endswith((".blx", ".flt")) and Path(name).is_file())
         self.set_project(load_template(name if ok else DEFAULT_TEMPLATE))
         self.set_sheet("Model")
 
@@ -584,7 +585,7 @@ class MainWindow(QMainWindow):
         dirs = self._template_dirs()
         msg = ("Blixo lists templates from its own folder, your saved templates in\n"
                f"{user_template_dir()}\nand these extra folders:\n\n" + ("\n".join(dirs) or "(none)") +
-               "\n\nAdd a folder with templates (.blx)?")
+               "\n\nAdd a folder with templates (.blx or Flixo .flt)?")
         box = QMessageBox(QMessageBox.Question, "Template folders", msg, parent=self)
         add = box.addButton("Add folder…", QMessageBox.AcceptRole)
         clear = box.addButton("Clear extra folders", QMessageBox.DestructiveRole) if dirs else None
@@ -601,6 +602,26 @@ class MainWindow(QMainWindow):
         self.settings.setValue("template_dirs", dirs)
         set_template_dirs(dirs)
         self.statusBar().showMessage(f"{len(list_templates())} templates available", 6000)
+
+    def import_flt(self, paths=None):
+        from ..templates import import_flt_templates
+        if not paths:
+            paths, _ = QFileDialog.getOpenFileNames(self, "Import Flixo templates", self.settings.value("fltdir", ""),
+                                                    "Flixo templates (*.flt);;All files (*)")
+        if not paths:
+            return
+        self.settings.setValue("fltdir", str(Path(paths[0]).parent))
+        done, failed = [], []
+        for f in paths:
+            try:
+                done += import_flt_templates([f])
+            except Exception as e:  # noqa: BLE001
+                failed.append(f"{Path(f).name}: {e}")
+        msg = (f"{len(done)} template(s) imported. They are now in the Template list of the Import and Open "
+               "dialogs and under File > New from template:\n\n" + "\n".join(p.stem for p in done))
+        if failed:
+            msg += "\n\nCould not read:\n" + "\n".join(failed)
+        QMessageBox.information(self, "Import Flixo templates", msg)
 
     def _recent(self):
         v = self.settings.value("recent", [])
