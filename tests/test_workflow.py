@@ -111,11 +111,14 @@ def test_calculate_reports_and_print(app, tmp_path):
     _mouse(w.canvas, 150, 0)
     w.calculate()
     assert w.calc_dialog.isVisible()
+    # wait for the calculation thread (polling, so a fast finish is not missed)
     loop = QEventLoop()
-    w._worker.finished.connect(lambda *_: QTimer.singleShot(0, loop.quit))
-    w._worker.failed.connect(lambda *_: QTimer.singleShot(0, loop.quit))
+    timer = QTimer()
+    timer.timeout.connect(lambda: loop.quit() if w._thread is None else None)
+    timer.start(50)
     QTimer.singleShot(60000, loop.quit)
     loop.exec()
+    timer.stop()
     app.processEvents()
     assert w.res is not None and w.sheet() == "Model"
     assert w.calc_dialog.protocol.count() >= 3
