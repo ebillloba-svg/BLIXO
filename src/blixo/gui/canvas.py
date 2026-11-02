@@ -9,7 +9,8 @@ import math
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
-from PySide6.QtWidgets import QApplication, QGraphicsScene, QGraphicsView, QGridLayout, QWidget
+from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QGraphicsScene, QGraphicsView, QGridLayout,
+                               QHBoxLayout, QLabel, QWidget)
 
 from ..geometry import boundary_segments
 
@@ -211,9 +212,55 @@ class SheetCanvas(QGraphicsView):
             painter.drawPath(path)
 
 
+class CursorBox(QFrame):
+    """A small box next to the cursor: what the click does, and a list to change the current
+    material or boundary condition without leaving the drawing."""
+
+    chosen = Signal(str)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setFrameShape(QFrame.StyledPanel)
+        self.setStyleSheet("CursorBox { background: #fdfdf6; border: 1px solid #9aa0aa; }")
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(4, 2, 4, 2)
+        lay.setSpacing(4)
+        self.label = QLabel()
+        self.combo = QComboBox()
+        self.combo.setMinimumContentsLength(16)
+        self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.combo.activated.connect(lambda *_: self.chosen.emit(self.combo.currentText()))
+        lay.addWidget(self.label)
+        lay.addWidget(self.combo)
+        self.hide()
+
+    def set_items(self, label, names, current):
+        self.label.setText(label)
+        self.combo.blockSignals(True)
+        if [self.combo.itemText(i) for i in range(self.combo.count())] != list(names):
+            self.combo.clear()
+            self.combo.addItems(list(names))
+        if current is not None:
+            self.combo.setCurrentText(current)
+        self.combo.blockSignals(False)
+        self.adjustSize()
+
+    def follow(self, pos):
+        """Move next to the cursor, but stay put while the cursor is close so the list can be reached."""
+        if self.isVisible() and self.geometry().adjusted(-60, -40, 40, 40).contains(pos.toPoint()):
+            return
+        x = min(int(pos.x()) + 18, max(0, self.parentWidget().width() - self.width() - 2))
+        y = min(int(pos.y()) + 16, max(0, self.parentWidget().height() - self.height() - 2))
+        self.move(x, y)
+        self.show()
+        self.raise_()
+
+
 class ModelCanvas(SheetCanvas):
     changed = Signal(str)  # description of the edit, for undo
     selectionChanged = Signal(object)  # list of region indices
+    materialChosen = Signal(str)  # picked in the box next to the cursor
+    bcChosen = Signal(str)
 
     TOOLS = ("select", "rect", "ellipse", "polygon", "fill", "paint", "cavity", "erase", "measure", "boundary")
 
@@ -235,6 +282,12 @@ class ModelCanvas(SheetCanvas):
         self._hover_seg = None
         self._faces = None
         self._measured = None
+        self._loops = []  # outer boundary loops, lists of (x, y)
+        self._bstart = None  # boundary tool: start point on the border
+        self._bhover = None
+        self._bflip = False
+        self.box = CursorBox(self.viewport())
+        self.box.chosen.connect(self._box_chosen)
 
     # ---------------------------------------------------------------- setup
     def set_project(self, project):
@@ -252,6 +305,9 @@ class ModelCanvas(SheetCanvas):
         self.tool = tool
         self._draft = []
         self._hover_seg = None
+        self._bstart = self._bhover = None
+        self._bflip = False
+        self.box.hide()
         self.viewport().setCursor(Qt.ArrowCursor if tool == "select" else Qt.CrossCursor)
         hints = {
             "select": "Click to select, drag to move, drag a corner to reshape. Delete removes.",
@@ -262,15 +318,17 @@ class ModelCanvas(SheetCanvas):
             "measure": "Click two points to measure the distance between them.",
             "polygon": "Click the corners; double-click or Enter closes the shape, Esc cancels.",
             "fill": "Click inside a closed area of the imported drawing to fill it with the current material.",
-            "paint": "Click a region to give it the current material.",
-            "boundary": "Click outer edges to apply the selected boundary condition; right-click makes an "
-                        "edge adiabatic.",
+            "paint": "Assign Properties: click domains to give them the current material (choose it in the "
+                     "Materials list or in the box next to the cursor).",
+            "boundary": "Boundary Condition: click a start point on the outer border, then an end point. "
+                        "Right-click switches to the other way round the border, Esc cancels.",
         }
         self.message.emit(hints.get(tool, ""))
         self.refresh()
 
     def refresh(self):
         self._bsegs = boundary_segments(self.project) if (self.project and self.project.regions) else []
+        self._loops = _chain_loops(self._bsegs)
         self.viewport().update()
 
     def region_at(self, p):
@@ -359,9 +417,7 @@ class ModelCanvas(SheetCanvas):
                 self.changed.emit("Material")
                 self.selectionChanged.emit(self.selected)
         elif self.tool == "boundary":
-            k = self._segment_at(sp)
-            if k is not None:
-                self.assign_segment(k, None if ev.button() == Qt.RightButton else self.current_bc)
+            self._boundary_press(sp, ev.button())
         self.viewport().update()
 
     def mouseDoubleClickEvent(self, ev):
@@ -375,7 +431,8 @@ class ModelCanvas(SheetCanvas):
         p, kind = self.snap(sp) if self.tool in ("select", "rect", "ellipse", "polygon", "measure") else (sp, "")
         self._cursor, self._snap_kind = p, kind
         if self.tool == "boundary":
-            self._hover_seg = self._segment_at(sp)
+            self._bhover = self._border_point(sp)
+        self._update_box(ev.position())
         if self._drag:
             self._move_drag(p)
         self.cursorMoved.emit(p.x(), p.y(), kind)
@@ -394,6 +451,7 @@ class ModelCanvas(SheetCanvas):
         if k == Qt.Key_Escape:
             self._draft = []
             self._drag = None
+            self._bstart = None
         elif k in (Qt.Key_Return, Qt.Key_Enter) and self.tool == "polygon":
             self.finish_polygon()
         elif k in (Qt.Key_Delete, Qt.Key_Backspace) and self.tool == "select":
@@ -567,15 +625,141 @@ class ModelCanvas(SheetCanvas):
 
     def assign_segment(self, k, bc_name):
         a, b = self._bsegs[k]
-        self.project.assignments = [
-            asg for asg in self.project.assignments
-            if not ((_close(asg.p1, a) and _close(asg.p2, b)) or (_close(asg.p1, b) and _close(asg.p2, a)))]
+        self.assign_path([(a, b)], bc_name)
+
+    def assign_path(self, pieces, bc_name):
+        """Give the straight pieces [(p, q), ...] a boundary condition (None = adiabatic).
+        Earlier assignments under the pieces are cut back so nothing overlaps."""
         if bc_name is None:
             bc_name = next((n for n, bc in self.project.boundary_conditions.items() if bc.kind == "adiabatic"), None)
+        asg = list(self.project.assignments)
+        for p, q in pieces:
+            asg = _subtract_piece(asg, p, q)
+        self.project.assignments = asg
         if bc_name is not None:
-            self.project.assign(a, b, bc_name, self.current_tag)
+            for p, q in pieces:
+                if math.hypot(q[0] - p[0], q[1] - p[1]) > 1e-9:
+                    self.project.assign(p, q, bc_name, self.current_tag)
         self.refresh()
         self.changed.emit("Boundary condition")
+
+    # start point to end point along the border
+    def _border_point(self, sp):
+        """Nearest point on the outer border within reach: (loop, edge, point) or None."""
+        tol = 10 * self.px()
+        vtol = 7 * self.px()
+        best, bd = None, tol
+        p = np.array([sp.x(), sp.y()])
+        for li, loop in enumerate(self._loops):
+            n = len(loop)
+            for k in range(n):
+                a, b = np.array(loop[k], float), np.array(loop[(k + 1) % n], float)
+                q, d = _project(p, a, b)
+                if d < bd:
+                    if np.hypot(*(q - a)) < vtol:
+                        q = a
+                    elif np.hypot(*(q - b)) < vtol:
+                        q = b
+                    elif self.snap_grid:
+                        q = _grid_on_edge(q, a, b, self.grid_step() / 2)
+                    best, bd = (li, k, (float(q[0]), float(q[1]))), d
+        return best
+
+    def border_path(self, start, end, flip=False):
+        """Straight pieces along the border from start to end, the shorter way round (or the other with flip)."""
+        if start is None or end is None or start[0] != end[0]:
+            return []
+        loop = self._loops[start[0]]
+        n = len(loop)
+
+        def walk(s, e, forward):
+            pts = [s[2]]
+            k = s[1]
+            if forward:
+                if e[1] == k and _param(loop, k, e[2]) >= _param(loop, k, s[2]) - 1e-12:
+                    pts.append(e[2])
+                else:
+                    k2 = k
+                    while True:
+                        pts.append(tuple(loop[(k2 + 1) % n]))
+                        k2 = (k2 + 1) % n
+                        if k2 == e[1]:
+                            break
+                    pts.append(e[2])
+            else:
+                if e[1] == k and _param(loop, k, e[2]) <= _param(loop, k, s[2]) + 1e-12:
+                    pts.append(e[2])
+                else:
+                    k2 = k
+                    while True:
+                        pts.append(tuple(loop[k2]))
+                        k2 = (k2 - 1) % n
+                        if k2 == e[1]:
+                            break
+                    pts.append(e[2])
+            pieces = [(a, b) for a, b in zip(pts, pts[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-9]
+            return pieces
+
+        fw, bw = walk(start, end, True), walk(start, end, False)
+        length = lambda ps: sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in ps)  # noqa: E731
+        short, long_ = (fw, bw) if length(fw) <= length(bw) else (bw, fw)
+        return long_ if flip else short
+
+    def _boundary_press(self, sp, button):
+        hit = self._border_point(sp)
+        if button == Qt.RightButton:
+            if self._bstart is not None:
+                self._bflip = not self._bflip
+            elif hit is not None:
+                # right-click on an edge without a start point: make that edge adiabatic
+                k = self._segment_at(sp)
+                if k is not None:
+                    self.assign_segment(k, None)
+            return
+        if button != Qt.LeftButton or hit is None:
+            return
+        if self._bstart is None:
+            self._bstart = hit
+            self._bflip = False
+            self.message.emit("Now click the end point on the border.")
+            return
+        if hit[0] != self._bstart[0]:
+            self.message.emit("The end point must be on the same outline as the start point.")
+            return
+        pieces = self.border_path(self._bstart, hit, self._bflip)
+        if not pieces and hit[1] == self._bstart[1]:
+            pieces = []
+        self._bstart = None
+        if pieces:
+            self.assign_path(pieces, self.current_bc)
+            self.message.emit(f"{self.current_bc} assigned. Click the next start point.")
+
+    # box next to the cursor
+    def _update_box(self, pos):
+        if self.tool == "paint" and self.project:
+            mats = list(self.project.materials)
+            self.box.set_items("Assign Properties", mats, self.current_material)
+            self.box.follow(pos)
+        elif self.tool == "boundary" and self.project:
+            bcs = list(self.project.boundary_conditions)
+            self.box.set_items("Endpoint (border)" if self._bstart is not None else "Startpoint (border)",
+                               bcs, self.current_bc)
+            self.box.follow(pos)
+        else:
+            self.box.hide()
+
+    def _box_chosen(self, name):
+        if self.tool == "paint":
+            self.current_material = name
+            self.materialChosen.emit(name)
+        elif self.tool == "boundary":
+            self.current_bc = name
+            self.bcChosen.emit(name)
+        self.setFocus()
+
+    def leaveEvent(self, ev):
+        super().leaveEvent(ev)
+        self.viewport().update()
 
     # ------------------------------------------------------------- painting
     def drawForeground(self, painter, rect):
@@ -598,20 +782,42 @@ class ModelCanvas(SheetCanvas):
                 painter.setPen(Qt.NoPen)
                 painter.drawPath(path)
         self.draw_linework(painter, faint=bool(self.project.regions) and not self.import_mode)
-        for k, (a, b) in enumerate([] if self.import_mode else self._bsegs):
-            idx = self.segment_assignment(a, b)
-            bc = self.project.boundary_conditions.get(self.project.assignments[idx].bc) if idx is not None else None
-            if bc is None or bc.kind == "adiabatic":
-                if self.tool != "boundary":
-                    continue
+        if not self.import_mode:
+            if self.tool == "boundary":
                 pen = QPen(QColor("#9aa0aa"), 2, Qt.DashLine)
-            else:
-                pen = QPen(QColor(bc.color), 4)
-            if k == self._hover_seg:
-                pen = QPen(QColor("#ff9d00"), 6)
-            pen.setCosmetic(True)
-            painter.setPen(pen)
-            painter.drawLine(QPointF(*a), QPointF(*b))
+                pen.setCosmetic(True)
+                painter.setPen(pen)
+                for a, b in self._bsegs:
+                    painter.drawLine(QPointF(*a), QPointF(*b))
+            for asg in self.project.assignments:
+                bc = self.project.boundary_conditions.get(asg.bc)
+                if bc is None:
+                    continue
+                if bc.kind == "adiabatic":
+                    if self.tool != "boundary":
+                        continue
+                    pen = QPen(QColor(bc.color), 3)
+                else:
+                    pen = QPen(QColor(bc.color), 4)
+                pen.setCosmetic(True)
+                painter.setPen(pen)
+                painter.drawLine(QPointF(*asg.p1), QPointF(*asg.p2))
+            if self.tool == "boundary":
+                end = self._bhover
+                if self._bstart is not None and end is not None:
+                    pen = QPen(QColor("#ff9d00"), 6)
+                    pen.setCosmetic(True)
+                    painter.setPen(pen)
+                    for a, b in self.border_path(self._bstart, end, self._bflip):
+                        painter.drawLine(QPointF(*a), QPointF(*b))
+                for pt, col in ((self._bstart, "#e0007a"), (end, "#ff9d00")):
+                    if pt is not None:
+                        s_ = 4 * px
+                        pen = QPen(QColor(col), 2)
+                        pen.setCosmetic(True)
+                        painter.setPen(pen)
+                        painter.setBrush(QBrush(QColor("white")))
+                        painter.drawEllipse(QPointF(*pt[2]), s_, s_)
         sel_pen = QPen(QColor("#1769ff"), 2)
         sel_pen.setCosmetic(True)
         for i in self.selected:
@@ -773,3 +979,84 @@ def _project(p, a, b):
 
 def _close(p, q, tol=1e-6):
     return abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol
+
+
+def _chain_loops(segs, tol=1e-6):
+    """Join boundary pieces into closed loops of points."""
+    if not segs:
+        return []
+    from collections import defaultdict
+    key = lambda p: (round(p[0] / max(tol, 1e-12)), round(p[1] / max(tol, 1e-12)))  # noqa: E731
+    adj = defaultdict(list)
+    for k, (a, b) in enumerate(segs):
+        adj[key(a)].append(k)
+        adj[key(b)].append(k)
+    used = [False] * len(segs)
+    loops = []
+    for k0 in range(len(segs)):
+        if used[k0]:
+            continue
+        used[k0] = True
+        a, b = segs[k0]
+        pts = [tuple(a), tuple(b)]
+        cur = b
+        while True:
+            nxt = next((k for k in adj[key(cur)] if not used[k]), None)
+            if nxt is None:
+                break
+            used[nxt] = True
+            p, q = segs[nxt]
+            cur = q if key(p) == key(cur) else p
+            if key(cur) == key(pts[0]):
+                break
+            pts.append(tuple(cur))
+        if len(pts) >= 3:
+            loops.append(pts)
+    return loops
+
+
+def _param(loop, k, pt):
+    a = np.array(loop[k], float)
+    b = np.array(loop[(k + 1) % len(loop)], float)
+    d = b - a
+    L2 = float(d @ d)
+    return 0.0 if L2 == 0 else float((np.array(pt) - a) @ d) / L2
+
+
+def _subtract_piece(assignments, p, q, tol=None):
+    """Cut the part lying on the straight piece p-q out of every assignment."""
+    from ..model import BCAssignment
+    p, q = np.array(p, float), np.array(q, float)
+    d = q - p
+    L = float(np.hypot(*d))
+    if L == 0:
+        return list(assignments)
+    u = d / L
+    nrm = np.array([-u[1], u[0]])
+    tol = tol if tol is not None else 1e-6 * max(1.0, float(np.abs(np.r_[p, q]).max()))
+    out = []
+    for a in assignments:
+        a1, a2 = np.array(a.p1, float), np.array(a.p2, float)
+        if abs((a1 - p) @ nrm) > tol or abs((a2 - p) @ nrm) > tol:
+            out.append(a)
+            continue
+        t1, t2 = sorted(((a1 - p) @ u, (a2 - p) @ u))
+        if t2 <= tol or t1 >= L - tol:
+            out.append(a)
+            continue
+        for lo, hi in ((t1, min(t2, 0.0)), (max(t1, L), t2)):
+            if hi - lo > tol:
+                out.append(BCAssignment(list(map(float, p + lo * u)), list(map(float, p + hi * u)), a.bc, a.tag))
+    return out
+
+
+def _grid_on_edge(q, a, b, g):
+    """Round a point on a horizontal or vertical edge to the grid along the edge."""
+    q = np.array(q, float)
+    if abs(b[0] - a[0]) < 1e-9:
+        lo, hi = sorted((a[1], b[1]))
+        q[1] = min(max(round(q[1] / g) * g, lo), hi)
+    elif abs(b[1] - a[1]) < 1e-9:
+        lo, hi = sorted((a[0], b[0]))
+        q[0] = min(max(round(q[0] / g) * g, lo), hi)
+    return q

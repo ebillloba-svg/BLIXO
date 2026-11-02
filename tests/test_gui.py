@@ -92,23 +92,28 @@ def test_menu_actions_pass_no_arguments(app, monkeypatch):
     w.close()
 
 
-def test_assign_on_import_sheet_then_keep(app, tmp_path):
+def test_dxf_conversion_is_one_click(app, tmp_path):
     from dxf_fixture import make_profile_dxf
 
-    from blixo.dxf_import import find_faces, unassigned_faces
     from blixo.gui.app import MainWindow
 
     path = tmp_path / "p.dxf"
     make_profile_dxf(str(path))
     w = MainWindow()
+    w.import_dxf(str(path), "Normal", None)
+    assert w.sheet() == "Import" and w.import_canvas.tool == "select"
+    assert not w.import_bar.isHidden()
+    w.convert_to_model()  # no dialog
+    assert w.sheet() == "Model" and w.canvas.tool == "paint"
+    assert len(w.project.regions) == 5
+    assert {r.material for r in w.project.regions} == {"Unventilated air cavity"}
+    assert w.import_bar.isHidden()
+    # a template with a layer table gives mapped layers their material, chambers stay cavities
+    w.dirty = False
     w.import_dxf(str(path), "Window frames (ISO 10077-2)", None)
-    assert w.import_canvas.tool == "fill"
-    w._on_material_pick("Panel")
-    w.import_canvas.fill_at(150, 30)  # the glass area becomes a panel
-    assert [r.material for r in w.project.regions] == ["Panel"]
-    rest = unassigned_faces(w.project, find_faces(w.project.import_lines))
-    assert len(rest) == 4
-    assert "Panel" in w.project.materials
+    w.convert_to_model()
+    mats = sorted(r.material for r in w.project.regions)
+    assert mats.count("Unventilated air cavity") == 2 and "Aluminium alloy" in mats
     w.dirty = False
     w.close()
 

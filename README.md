@@ -30,34 +30,52 @@ with temperature, isotherm, heat-flux and infrared-style plots and a PDF report.
   validation* or `blixo validate`.
 - **Open**: plain JSON project files (`.blx`), a command line for batch work and a Python API.
 
-## Working with manufacturer drawings (DXF)
+## Workflow
 
-1. **File → Import DXF** (Ctrl+I). Pick the drawing and a **template** in the same dialog
-   (Normal, Empty Template, Window frames, Walls and junctions, or your own). Units are
-   read from the drawing, or chosen in the dialog.
-2. The drawing opens on the **Import** sheet. Block references are exploded, text and
-   dimensions are ignored. Hide layers you don't need in the **Layers** tab.
-3. **Convert to model** turns every closed area into a region: profile walls become solid
-   (by the template's layer table, else *Undefined material*), chambers become
-   *Unventilated air cavity*. Or, on the **Model** sheet, use the **fill tool** (A) to click
-   closed areas one by one.
-4. Paint the remaining red *Undefined material* regions with the **paint tool** (M), set
-   boundary conditions with the **boundary tool** (B) and press **F5**.
-5. **File → Save as template** stores your materials, boundary conditions and layer table
-   for the next project. Saved templates appear in the Template list of the Import and Open
-   dialogs and under **File → New from template**. **Browse…** in those dialogs picks a template
-   file from anywhere, and **File → Template folders…** adds a shared folder (for example an
-   office network drive) whose templates are always listed.
-6. **Flixo templates (.flt)**: **File → Import Flixo templates (.flt)…** reads the materials
-   (conductivity, colour) and boundary conditions (temperature, surface resistance) from your
-   own .flt files and saves them as Blixo templates. A .flt file in a template folder, or picked
-   with **Browse…**, also works directly. Drawings, reports and other content in the file are
-   not read.
+The screen has the library on the left (Layers, Materials, Boundary, Components, Style, Documents) with
+Properties below it, the drawing in the middle with the sheets **Import · Model · Master-Report ·
+Report 1 · Report 2 · Report 3 · +** underneath, and the **Toolbox** on the right. The Toolbox changes
+with the sheet.
 
-The Model screen has the project materials (Default and Additional) above the material
-database on the left (double-click a database entry to add it), and a **Toolbox** on the right
-with the tools (select, assign material, fill, erase, measure distance), objects (rectangle,
-ellipse, polygon, air cavity, boundary condition), the workflow steps and recent documents.
+1. **Open a drawing.** Use **File → Import DXF** (Ctrl+I) or **Open**, pick the DXF and choose the
+   **Template** in the same dialog (Normal, your own, or a Flixo .flt template). **Browse…** picks a
+   template file from anywhere. Units are read from the drawing.
+2. **Import sheet.** The drawing is shown with a bar on top that has the buttons **Materials · Model ·
+   DXF Conversion**. You can hide layers you don't need in the Layers tab.
+3. **DXF Conversion** (one click). Every closed area becomes a domain. If the template's layer table
+   maps a layer to a material, that layer's areas get it. Every other area, and every chamber inside a
+   profile, becomes *Unventilated air cavity*. The Model sheet then opens with **Assign Properties**.
+4. **Assign Properties.** Pick a material in the Materials list (project materials above the material
+   database; double-click a database entry to add it) and click the domains. The box next to the cursor
+   shows the current material, and you can change it there.
+5. **Boundary Condition.** Pick a condition in the Boundary tab and click a **start point** on the outer
+   border, then an **end point**. Everything between them gets the condition, with a preview while you
+   move. Right-click switches to the other way round, and Esc cancels. Start and end points can be in
+   the middle of an edge. Edges without a condition are adiabatic (symmetry / model section).
+6. **Calculate** (F5 or ▶). The Calculation window shows the status, the time, the progress and a
+   protocol, and has a Stop button. You stay on the Model sheet.
+7. **Report pages.** Report 1 shows the materials with a materials table (λ, ε, area). Report 2 shows the
+   isotherms and the temperature field with a colour scale and the key figures. Report 3 shows the
+   **frame U-value Uf** (EN ISO 10077-2), Uf = (Φ/ΔT − Up·bp)/bf, with Up (1D through the panel), bp and
+   bf drawn as dimensions. **Results → Frame materials…** sets which materials make up the frame and
+   which one is the panel. You can drag and resize every object, and delete it with Del. The Toolbox
+   inserts result objects, values (U, Φ, ψ, fRsi, θsi,min), tables, text, lines, rectangles, ellipses and
+   images. Properties switches a result object's layers (materials, temperature field, isotherms,
+   boundary conditions, mesh, frame dimensions, legend). **+** adds a page, and double-clicking a page
+   tab renames it.
+8. **Master-Report.** What you put on the master page (for example your logo, company name and footer)
+   appears under every report page. **File → Save as template** keeps it, together with the materials,
+   boundary conditions, layer table and report pages, for the next project.
+9. **Print** (Ctrl+P). Choose the active report, the entire document or the master report, and print or
+   save a PDF.
+10. **Results → Result viewer** has all the result plots (temperature, isotherms, heat flux, infrared,
+    fRsi, mesh), with temperatures shown under the mouse pointer.
+
+**Flixo templates (.flt)**: **File → Import Flixo templates (.flt)…** reads the materials (conductivity,
+colour) and boundary conditions (temperature, surface resistance) from your own .flt files and saves
+them as Blixo templates. A .flt file in a template folder, or one picked with **Browse…**, also works
+directly. **File → Template folders…** adds a shared folder (for example an office network drive) whose
+templates are always listed.
 
 ## Install
 

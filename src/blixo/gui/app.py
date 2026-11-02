@@ -23,19 +23,28 @@ from ..templates import (DEFAULT_TEMPLATE, list_templates, load_template, save_t
 from .canvas import ModelCanvas, with_rulers
 from .dialogs import BoundaryDialog, MaterialDialog, SettingsDialog
 from .icons import icon
-from .panels import (BoundariesTab, ComponentsTab, ConvertDialog, DocumentsTab, ImportDxfDialog, LayersTab,
-                     MaterialsTab, ToolboxPanel,
-                     PropertiesPanel, PsiDialog, ReportView, StyleTab, UCalculator)
+from .panels import (BoundariesTab, ComponentsTab, DocumentsTab, ImportDxfDialog, LayersTab, MaterialsTab,
+                     PropertiesPanel, PsiDialog, StyleTab, ToolboxPanel, UCalculator)
+from .report_sheet import ReportCanvas, default_object, encode_image_file
 from .results import ResultsView
+from .workflow_dialogs import CalculationDialog, FrameMaterialsDialog, InsertValueDialog, PrintDialog
 
 FILE_FILTER = "Blixo project (*.blx *.bsx);;All files (*)"
-SHEETS = ("Import", "Model", "Results", "Report")
+FIXED_SHEETS = ("Import", "Model", "Master-Report")
+SHEETS = FIXED_SHEETS  # report pages follow, then "+"
+ADD_TAB = "+"
+
+
+class Stopped(Exception):
+    pass
 
 
 def new_project() -> Project:
+    from ..reports import ensure_pages
     p = Project()
     p.materials = default_materials()
     p.boundary_conditions = default_boundary_conditions()
+    ensure_pages(p)
     return p
 
 
@@ -47,11 +56,19 @@ class Worker(QObject):
     def __init__(self, project):
         super().__init__()
         self.project = project
+        self.stop = False
+
+    def _progress(self, m, f):
+        if self.stop:
+            raise Stopped()
+        self.progress.emit(m, f)
 
     def run(self):
         from ..analysis import analyse
         try:
-            self.finished.emit(analyse(self.project, progress=lambda m, f: self.progress.emit(m, f)))
+            self.finished.emit(analyse(self.project, progress=self._progress))
+        except Stopped:
+            self.failed.emit("")
         except Exception as e:  # noqa: BLE001 - shown to the user
             self.failed.emit(f"{e}\n\n{traceback.format_exc(limit=3)}")
 
@@ -74,7 +91,9 @@ class MainWindow(QMainWindow):
         self.import_canvas = ModelCanvas()
         self.import_canvas.import_mode = True
         self.results = ResultsView()
-        self.report = ReportView(self.export_report)
+        self.report_canvas = ReportCanvas()
+        self.calc_dialog = None
+        self._results_window = None
         self._build_central()
         self._build_docks()
         self._build_actions()
@@ -90,6 +109,13 @@ class MainWindow(QMainWindow):
                 f"x {x:.2f}  y {y:.2f} mm" + (f"  [{k}]" if k else "")))
             c.message.connect(lambda m: self.statusBar().showMessage(m, 10000))
             c.viewChanged.connect(self._update_zoom_label)
+        self.canvas.materialChosen.connect(self._on_material_pick)
+        self.canvas.bcChosen.connect(self._on_bc_pick)
+        rc = self.report_canvas
+        rc.changed.connect(self._on_report_edit)
+        rc.selectionChanged.connect(self._on_report_selection)
+        rc.message.connect(lambda m: self.statusBar().showMessage(m, 10000))
+        rc.insertRequested.connect(self._insert_report_object)
 
         self.set_project(new_project())
         self.resize(1440, 900)
@@ -98,7 +124,6 @@ class MainWindow(QMainWindow):
 
     def _initial_layout(self):
         self.resizeDocks([self.lib_dock, self.toolbox_dock], [390, 240], Qt.Horizontal)
-        self.resizeDocks([self.toolbox_dock, self.bc_dock], [430, 330], Qt.Vertical)
         self.canvas.zoom_fit()
         self.import_canvas.zoom_fit()
 
@@ -108,28 +133,44 @@ class MainWindow(QMainWindow):
         v = QVBoxLayout(central)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(0)
+        # DXF import bar, as long as the drawing has not been converted
+        self.import_bar = QWidget()
+        self.import_bar.setObjectName("importbar")
+        self.import_bar.setStyleSheet("#importbar { background: #fff8d6; border-bottom: 1px solid #d9cf9c; }")
+        bar = QHBoxLayout(self.import_bar)
+        bar.setContentsMargins(8, 3, 4, 3)
+        self.import_info = QLabel()
+        bar.addWidget(self.import_info, 1)
+        for text, tip, fn in (("Materials", "Layer to material table (Layers tab)", self._show_layer_table),
+                              ("Model", "Go to the Model sheet", lambda: self.set_sheet("Model")),
+                              ("DXF Conversion", "Convert the drawing into domains", self.convert_to_model)):
+            b = QToolButton()
+            b.setText(text)
+            b.setToolTip(tip)
+            b.clicked.connect(fn)
+            if text == "DXF Conversion":
+                b.setIcon(icon("convert"))
+                b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+                self.convert_button = b
+            bar.addWidget(b)
+        close = QToolButton()
+        close.setText("×")
+        close.setAutoRaise(True)
+        close.setToolTip("Hide this bar")
+        close.clicked.connect(lambda: (setattr(self, "_import_bar_closed", True), self.import_bar.hide()))
+        bar.addWidget(close)
+        self._import_bar_closed = False
+        v.addWidget(self.import_bar)
+
         self.doc_tabs = QTabBar()
         self.doc_tabs.addTab("Untitled")
         self.doc_tabs.setDocumentMode(True)
+        self.doc_tabs.setTabsClosable(True)
+        self.doc_tabs.tabCloseRequested.connect(lambda _i: self.close_document())
         v.addWidget(self.doc_tabs)
 
         self.stack = QStackedWidget()
-        imp = QWidget()
-        iv = QVBoxLayout(imp)
-        iv.setContentsMargins(0, 0, 0, 0)
-        iv.setSpacing(0)
-        bar = QHBoxLayout()
-        bar.setContentsMargins(8, 4, 8, 4)
-        self.import_info = QLabel("No drawing imported. Use File > Import DXF.")
-        bar.addWidget(self.import_info, 1)
-        convert = QToolButton()
-        convert.setText("Convert to model…")
-        convert.setIcon(icon("convert"))
-        convert.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        convert.clicked.connect(self.convert_to_model)
-        bar.addWidget(convert)
-        iv.addLayout(bar)
-        iv.addWidget(with_rulers(self.import_canvas), 1)
+        self.stack.addWidget(with_rulers(self.import_canvas))
 
         model = QWidget()
         mv = QVBoxLayout(model)
@@ -144,22 +185,22 @@ class MainWindow(QMainWindow):
         self.coord.returnPressed.connect(self._typed_point)
         row.addWidget(self.coord, 1)
         mv.addLayout(row)
-
-        for w in (imp, model, self.results, self.report):
-            self.stack.addWidget(w)
+        self.stack.addWidget(model)
+        self.stack.addWidget(self.report_canvas)
         v.addWidget(self.stack, 1)
 
         self.sheet_tabs = QTabBar()
         self.sheet_tabs.setShape(QTabBar.RoundedSouth)
-        for s in SHEETS:
-            self.sheet_tabs.addTab(s)
-        self.sheet_tabs.currentChanged.connect(lambda i: self.stack.setCurrentIndex(i))
+        self.sheet_tabs.setExpanding(False)
+        self.sheet_tabs.currentChanged.connect(self._on_sheet_changed)
+        self.sheet_tabs.tabBarDoubleClicked.connect(self._rename_report)
         sb = QHBoxLayout()
         sb.setContentsMargins(4, 0, 4, 0)
         sb.addWidget(self.sheet_tabs)
         sb.addStretch(1)
         v.addLayout(sb)
         self.setCentralWidget(central)
+        self._last_sheet = "Model"
 
     def _build_docks(self):
         self.layers_tab = LayersTab()
@@ -173,8 +214,10 @@ class MainWindow(QMainWindow):
         self.bc_tab.tagChanged.connect(lambda t: setattr(self.canvas, "current_tag", t))
         self.bc_tab_left = BoundariesTab(lambda: self.set_tool("boundary"), self._new_bc, self._edit_bc,
                                          self._delete_bc)
-        self.bc_tab_left.picked.connect(lambda n: setattr(self.canvas, "current_bc", n))
+        self.bc_tab_left.picked.connect(self._on_bc_pick)
         self.bc_tab_left.tagChanged.connect(lambda t: setattr(self.canvas, "current_tag", t))
+        self.bc_tab_left.added.connect(lambda n: self.commit(f"Add boundary condition {n}"))
+        self.bc_tab.added.connect(lambda n: self.commit(f"Add boundary condition {n}"))
         self.documents_tab = DocumentsTab(lambda p: self.open_path(p), lambda: self.file_open())
         self.materials_tab.added.connect(lambda n: self.commit(f"Add material {n}"))
         self.components_tab = ComponentsTab()
@@ -188,7 +231,7 @@ class MainWindow(QMainWindow):
         self.lib_tabs.tabBar().setExpanding(False)
         self.lib_tabs.setStyleSheet("QTabBar::tab { padding: 3px 6px; }")
         for w, name in ((self.layers_tab, "Layers"), (self.materials_tab, "Materials"),
-                        (self.bc_tab_left, "Boundaries"), (self.components_tab, "Components"),
+                        (self.bc_tab_left, "Boundary"), (self.components_tab, "Components"),
                         (self.style_tab, "Style"), (self.documents_tab, "Documents")):
             self.lib_tabs.addTab(w, name)
         self.lib_dock = QDockWidget("Materials", self)
@@ -202,6 +245,7 @@ class MainWindow(QMainWindow):
         self.bc_dock.setObjectName("boundaries")
         self.bc_dock.setWidget(self.bc_tab)
         self.addDockWidget(Qt.RightDockWidgetArea, self.bc_dock)
+        self.bc_dock.hide()  # boundary conditions live in the left dock; this one is optional (Window menu)
 
         self.props = PropertiesPanel()
         self.props.edited.connect(self._props_edited)
@@ -243,7 +287,8 @@ class MainWindow(QMainWindow):
         act(m, "templatedir", "Template folders…", self.choose_template_folder)
         act(m, "importflt", "Import Flixo templates (.flt)…", self.import_flt, None, "template")
         m.addSeparator()
-        act(m, "report", "Export report (PDF)…", self.export_report, "Ctrl+P", "report")
+        act(m, "report", "Print…", self.print_document, "Ctrl+P", "report")
+        act(m, "protocol", "Export calculation protocol (PDF)…", self.export_report)
         act(m, "exportdxf", "Export DXF…", self.export_dxf)
         act(m, "csv", "Export temperatures (CSV)…", self.export_csv)
         m.addSeparator()
@@ -265,8 +310,8 @@ class MainWindow(QMainWindow):
         act(m, "selectall", "Select all", self._select_all, QKeySequence.SelectAll)
 
         m = mb.addMenu("&View")
-        for s in SHEETS:
-            act(m, f"sheet_{s}", f"{s} sheet", lambda _=False, s=s: self.set_sheet(s))
+        for s_ in ("Import", "Model", "Master-Report", "Report 1"):
+            act(m, f"sheet_{s_}", f"{s_} sheet", lambda _=False, s_=s_: self.set_sheet(s_))
         m.addSeparator()
         act(m, "zoomfit", "Zoom to fit", self.zoom_fit, "F", "zoomfit")
         act(m, "zoomin", "Zoom in", lambda: self._active_canvas().zoom_by(1.25), QKeySequence.ZoomIn, "zoomin")
@@ -277,16 +322,28 @@ class MainWindow(QMainWindow):
         m.addAction(self.bc_dock.toggleViewAction())
 
         m = mb.addMenu("&Insert")
-        tools = (("select", "Select", "S", "select"), ("polygon", "Polygon", "P", "polygon"),
-                 ("rect", "Rectangle", "R", "rect"), ("ellipse", "Ellipse", "E", "ellipse"),
-                 ("fill", "Fill closed area", "A", "fill"), ("paint", "Assign material", "M", "paint"),
+        tools = (("select", "Select", "S", "select"), ("polygon", "Polygon domain", "P", "polygon"),
+                 ("rect", "Rectangular domain", "R", "rect"), ("ellipse", "Elliptical domain", "E", "ellipse"),
+                 ("fill", "Fill closed area", "A", "fill"), ("paint", "Assign Properties", "M", "paint"),
                  ("cavity", "Air cavity", "C", "cavity"), ("erase", "Erase", "X", "erase"),
                  ("measure", "Measure distance", "D", "measure"),
-                 ("boundary", "Boundary conditions", "B", "boundary"))
+                 ("boundary", "Boundary condition", "B", "boundary"))
         for tool, text, key, ic in tools:
             act(m, f"tool_{tool}", text, lambda _=False, t=tool: self.set_tool(t), key, ic, True)
         m.addSeparator()
         act(m, "insertdxf", "DXF drawing into this project…", self.insert_dxf, None, "import")
+        rm = m.addMenu("Report object")
+        rtools = (("select", "Select, move, scale", "select"), ("result", "Result object", "report"),
+                  ("value", "Value (U, Φ, ψ, fRsi…)", "check"), ("frame_formula", "Frame U-value Uf", "calculate"),
+                  ("materials_table", "Materials table", "paint"), ("color_scale", "Temperature scale", "settings"),
+                  ("results_table", "Results table", "document"), ("line", "Line", "measure"),
+                  ("rect", "Rectangle", "rect"), ("ellipse", "Ellipse", "ellipse"), ("text", "Text", "new"),
+                  ("image", "Image (logo)…", "open"))
+        for key, text, ic in rtools:
+            act(rm, f"rtool_{key}", text, lambda _=False, k=key: self.set_report_tool(k), None, ic)
+        rm.addSeparator()
+        act(rm, "addreport", "New report page", self.add_report)
+        act(rm, "delreport", "Delete this report page", self.delete_report)
 
         m = mb.addMenu("&Arrange")
         act(m, "front", "Bring to front", lambda: self._reorder(True), "Ctrl+]", "front")
@@ -298,7 +355,7 @@ class MainWindow(QMainWindow):
         act(m, "duplicate", "Duplicate", self._duplicate, "Ctrl+D", "copy")
 
         m = mb.addMenu("&Tools")
-        act(m, "convert", "Convert drawing to model…", self.convert_to_model, None, "convert")
+        act(m, "convert", "DXF Conversion", self.convert_to_model, None, "convert")
         act(m, "psi", "ψ-value references…", self.edit_psi)
         act(m, "ucalc", "U-value calculator…", self._u_calculator)
         m.addSeparator()
@@ -307,7 +364,9 @@ class MainWindow(QMainWindow):
 
         m = mb.addMenu("&Results")
         act(m, "calculate", "Calculate", self.calculate, "F5", "calculate")
-        act(m, "prepare", "Prepare report", self.prepare_report, "F6", "report")
+        act(m, "prepare", "Go to the report", self.prepare_report, "F6", "report")
+        act(m, "framemat", "Frame materials (Uf)…", self.frame_materials, None, "settings")
+        act(m, "viewer", "Result viewer…", self.show_result_viewer, None, "zoomfit")
         m.addSeparator()
         from ..plotting import VIEWS
         for k, v in VIEWS.items():
@@ -354,6 +413,7 @@ class MainWindow(QMainWindow):
         self.toolbox_dock.setWidget(self.toolbox)
         self.addDockWidget(Qt.RightDockWidgetArea, self.toolbox_dock)
         self.splitDockWidget(self.toolbox_dock, self.bc_dock, Qt.Vertical)
+        self.bc_dock.hide()
         for name in ("&View", "&Window"):
             m = next(a.menu() for a in self.menuBar().actions() if a.text() == name)
             first = m.actions()[-1] if name == "&View" else m.actions()[0]
@@ -375,25 +435,88 @@ class MainWindow(QMainWindow):
 
     def _reset_layout(self):
         for d, area in ((self.lib_dock, Qt.LeftDockWidgetArea), (self.props_dock, Qt.LeftDockWidgetArea),
-                        (self.toolbox_dock, Qt.RightDockWidgetArea), (self.bc_dock, Qt.RightDockWidgetArea)):
+                        (self.toolbox_dock, Qt.RightDockWidgetArea)):
             d.setFloating(False)
             d.show()
             self.addDockWidget(area, d)
+        self.bc_dock.hide()
 
     # ------------------------------------------------------------ sheets
+    def _fill_sheet_tabs(self, current=None):
+        current = current or self.sheet()
+        tb = self.sheet_tabs
+        tb.blockSignals(True)
+        while tb.count():
+            tb.removeTab(0)
+        for name in [*FIXED_SHEETS, *(p.get("name", "") for p in self.project.reports), ADD_TAB]:
+            tb.addTab(name)
+        tb.setTabToolTip(tb.count() - 1, "Add a report page")
+        tb.blockSignals(False)
+        names = [tb.tabText(i) for i in range(tb.count())]
+        tb.setCurrentIndex(-1)
+        tb.blockSignals(True)
+        tb.setCurrentIndex(names.index(current) if current in names[:-1] else 1)
+        tb.blockSignals(False)
+        self._on_sheet_changed(tb.currentIndex())
+
     def set_sheet(self, name):
-        self.sheet_tabs.setCurrentIndex(SHEETS.index(name))
+        names = [self.sheet_tabs.tabText(i) for i in range(self.sheet_tabs.count())]
+        if name == "Report":
+            name = names[3] if len(names) > 4 else "Master-Report"
+        if name in names:
+            self.sheet_tabs.setCurrentIndex(names.index(name))
 
     def sheet(self):
-        return SHEETS[self.sheet_tabs.currentIndex()]
+        i = self.sheet_tabs.currentIndex() if hasattr(self, "sheet_tabs") else -1
+        return self.sheet_tabs.tabText(i) if i >= 0 else "Model"
+
+    def is_report_sheet(self, name=None):
+        name = name or self.sheet()
+        return name not in ("Import", "Model", ADD_TAB)
+
+    def _on_sheet_changed(self, i):
+        if i < 0 or not hasattr(self, "project"):
+            return
+        name = self.sheet_tabs.tabText(i)
+        if name == ADD_TAB:
+            self.add_report()
+            return
+        self._last_sheet = name
+        if name == "Import":
+            self.stack.setCurrentIndex(0)
+        elif name == "Model":
+            self.stack.setCurrentIndex(1)
+        else:
+            self.stack.setCurrentIndex(2)
+            self.report_canvas.show_page(None if name == "Master-Report" else i - len(FIXED_SHEETS))
+        kind = "Report" if self.is_report_sheet(name) else name
+        if hasattr(self, "toolbox"):
+            self.toolbox.set_sheet(kind)
+        self._update_import_bar()
+        if self.is_report_sheet(name):
+            self.props.show_for(self.project, [])
+        self._update_zoom_label()
+
+    def _update_import_bar(self):
+        show = (bool(self.project.import_lines) and not self.project.regions and not self._import_bar_closed
+                and self.sheet() in ("Import", "Model"))
+        self.import_bar.setVisible(show)
 
     def _active_canvas(self):
-        return self.import_canvas if self.sheet() == "Import" else self.canvas
+        name = self.sheet()
+        if name == "Import":
+            return self.import_canvas
+        if name == "Model":
+            return self.canvas
+        return self.report_canvas
 
     def zoom_fit(self):
-        self._active_canvas().zoom_fit()
+        c = self._active_canvas()
+        c.fit_page() if c is self.report_canvas else c.zoom_fit()
 
     def _update_zoom_label(self):
+        if not hasattr(self, "zoom_label"):
+            return
         pct = self._active_canvas().zoom_percent()
         self.zoom_label.setText(f"{pct:.0f}%")
         self.zoom_slider.blockSignals(True)
@@ -401,10 +524,201 @@ class MainWindow(QMainWindow):
         self.zoom_slider.blockSignals(False)
 
     def _zoom_slider_moved(self, v):
-        self._active_canvas().set_zoom_percent(10 ** (v / 1000 * 5 - 1))
+        c = self._active_canvas()
+        if c is self.report_canvas:
+            cur = max(c.zoom_percent(), 1e-6)
+            c.zoom_by(10 ** (v / 1000 * 5 - 1) / cur)
+        else:
+            c.set_zoom_percent(10 ** (v / 1000 * 5 - 1))
+
+    # ------------------------------------------------------------ reports
+    def _report_context(self):
+        self.report_canvas.set_context(self.project, self.res, self._calc_project)
+
+    def add_report(self):
+        from ..reports import new_report_name
+        name = new_report_name(self.project)
+        self.project.reports.append({"name": name, "items": []})
+        self._on_report_edit("Report page")
+        self._fill_sheet_tabs(name)
+
+    def delete_report(self):
+        name = self.sheet()
+        if not self.is_report_sheet(name) or name == "Master-Report":
+            return
+        if QMessageBox.question(self, "Blixo", f"Delete the page '{name}'?") != QMessageBox.Yes:
+            return
+        self.project.reports = [p for p in self.project.reports if p.get("name") != name]
+        self._on_report_edit("Report page")
+        self._fill_sheet_tabs("Master-Report")
+
+    def _rename_report(self, i):
+        name = self.sheet_tabs.tabText(i)
+        if not self.is_report_sheet(name) or name == "Master-Report":
+            return
+        new, ok = QInputDialog.getText(self, "Rename page", "Page name:", text=name)
+        new = new.strip()
+        if ok and new and new not in [p.get("name") for p in self.project.reports] and new not in FIXED_SHEETS \
+                and new != ADD_TAB:
+            for p in self.project.reports:
+                if p.get("name") == name:
+                    p["name"] = new
+            self._on_report_edit("Report page")
+            self._fill_sheet_tabs(new)
+
+    def set_report_tool(self, tool):
+        if not self.is_report_sheet():
+            self.set_sheet("Report")
+        if tool == "select":
+            self.report_canvas.set_tool("select")
+        else:
+            self.report_canvas.set_tool(tool)
+        self.toolbox.set_current_tool(f"rtool_{tool}")
+
+    def _insert_report_object(self, tool, x, y):
+        d = default_object(tool, x, y)
+        if tool == "value":
+            dlg = InsertValueDialog(self)
+            if dlg.exec() != QDialog.Accepted:
+                return
+            d["kind"] = dlg.kind.currentData()
+            d["bold"] = dlg.bold.isChecked()
+        elif tool == "text":
+            text, ok = QInputDialog.getText(self, "Text", "Text ({project}, {date}, {page}, {pages} are filled in):")
+            if not ok or not text:
+                return
+            d["text"] = text
+        elif tool == "image":
+            path, _ = QFileDialog.getOpenFileName(self, "Image", self.settings.value("imgdir", ""),
+                                                  "Images (*.png *.jpg *.jpeg *.bmp)")
+            if not path:
+                return
+            self.settings.setValue("imgdir", str(Path(path).parent))
+            d["data"] = encode_image_file(path)
+            from PySide6.QtGui import QImage
+            img = QImage(path)
+            if not img.isNull() and img.width():
+                d["h"] = round(d["w"] * img.height() / img.width(), 2)
+        self.report_canvas.add_item(d)
+
+    def _choose_report_image(self):
+        sel = self.report_canvas.selected_items()
+        if len(sel) != 1:
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Image", self.settings.value("imgdir", ""),
+                                              "Images (*.png *.jpg *.jpeg *.bmp)")
+        if path:
+            self.settings.setValue("imgdir", str(Path(path).parent))
+            sel[0]["data"] = encode_image_file(path)
+            self._on_report_edit("Image")
+
+    def _on_report_edit(self, what):
+        # report layout edits do not invalidate the results
+        res, calc = self.res, self._calc_project
+        self.undo_stack.append(self._state)
+        self.redo_stack.clear()
+        self._state = self._snapshot()
+        self.dirty = True
+        self._set_title()
+        self.res, self._calc_project = res, calc
+        if what == "Report page":
+            return
+        # update in place: rebuilding would delete the object that is sending this edit
+        QTimer.singleShot(0, self.report_canvas.refresh_items)
+
+    def _on_report_selection(self, d):
+        if d is None:
+            self.props.show_for(self.project, [])
+        else:
+            self.props.show_report_item(d, self._on_report_edit, self._choose_report_image)
+
+    def frame_materials(self):
+        if not self.project.regions:
+            QMessageBox.information(self, "Blixo", "Build the model first.")
+            return
+        dlg = FrameMaterialsDialog(self.project, self)
+        if dlg.exec() == QDialog.Accepted:
+            self.project.frame = dlg.frame()
+            self._on_report_edit("Report object")
+            self._report_context()
+
+    def show_result_viewer(self):
+        if not self._need_results():
+            return
+        if self._results_window is None:
+            self._results_window = QDialog(self)
+            self._results_window.setWindowTitle("Result viewer")
+            lay = QVBoxLayout(self._results_window)
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.addWidget(self.results)
+            self._results_window.resize(1100, 720)
+        self._results_window.show()
+        self._results_window.raise_()
+
+    def print_document(self):
+        if not self.project.reports and not self.project.master:
+            return
+        on_report = self.is_report_sheet() and self.sheet() != "Master-Report"
+        dlg = PrintDialog(self, has_report=on_report)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        what = dlg.what()
+        if what == "master":
+            pages = [(None, 1)]
+        elif what == "active":
+            k = self.sheet_tabs.currentIndex() - len(FIXED_SHEETS)
+            pages = [(self.project.reports[k], k + 1)]
+        else:
+            pages = [(p, k + 1) for k, p in enumerate(self.project.reports)]
+        if dlg.to_pdf():
+            name = (Path(self.path).stem if self.path else self.project.name) or "report"
+            path, _ = QFileDialog.getSaveFileName(self, "Save print output as",
+                                                  str(Path(self.settings.value("pdfdir", "")) / f"{name}.pdf"),
+                                                  "PDF document (*.pdf)")
+            if not path:
+                return
+            if not path.lower().endswith(".pdf"):
+                path += ".pdf"
+            self.settings.setValue("pdfdir", str(Path(path).parent))
+            self.write_pdf(path, pages)
+            self.statusBar().showMessage(f"Saved {path}", 8000)
+        else:
+            from PySide6.QtPrintSupport import QPrintDialog, QPrinter
+            printer = QPrinter(QPrinter.HighResolution)
+            self._a4(printer)
+            if QPrintDialog(printer, self).exec() == QDialog.Accepted:
+                from .report_sheet import print_pages
+                print_pages(printer, pages, self.project, self.project.master, self.res, self._calc_project)
+
+    @staticmethod
+    def _a4(device):
+        from PySide6.QtCore import QMarginsF
+        from PySide6.QtGui import QPageLayout, QPageSize
+        device.setPageLayout(QPageLayout(QPageSize(QPageSize.A4), QPageLayout.Portrait, QMarginsF(0, 0, 0, 0)))
+
+    def write_pdf(self, path, pages=None):
+        from PySide6.QtGui import QPdfWriter
+
+        from .report_sheet import print_pages
+        if pages is None:
+            pages = [(p, k + 1) for k, p in enumerate(self.project.reports)]
+        w = QPdfWriter(str(path))
+        w.setResolution(300)
+        w.setTitle(self.project.name or "Blixo report")
+        w.setCreator(f"Blixo {__version__}")
+        self._a4(w)
+        print_pages(w, pages, self.project, self.project.master, self.res, self._calc_project)
+
+    def close_document(self):
+        if not self._confirm_discard():
+            return
+        self.set_project(new_project())
+        self.set_sheet("Model")
 
     # ----------------------------------------------------------- project
     def set_project(self, project, path=None):
+        from ..reports import ensure_pages
+        ensure_pages(project)
         self.project = project
         self.path = path
         self.res = None
@@ -416,7 +730,8 @@ class MainWindow(QMainWindow):
         self.canvas.set_project(project)
         self.import_canvas.set_project(project)
         self.results.set_results(project, None)
-        self.report.clear()
+        self._calc_project = None
+        self._import_bar_closed = False
         if self.canvas.current_material not in project.materials:
             self.canvas.current_material = UNDEFINED if UNDEFINED in project.materials else next(iter(project.materials), None)
         if self.canvas.current_bc not in project.boundary_conditions:
@@ -428,6 +743,8 @@ class MainWindow(QMainWindow):
         self.import_canvas.zoom_fit()
         self._state = self._snapshot()
         self._set_title()
+        self._fill_sheet_tabs(self.sheet() if self.sheet() in FIXED_SHEETS else "Model")
+        self._report_context()
 
     def _refresh_panels(self):
         self.import_canvas.current_material = self.canvas.current_material
@@ -443,10 +760,11 @@ class MainWindow(QMainWindow):
         n = len(self.project.import_lines)
         layers = len({ln["layer"] for ln in self.project.import_lines})
         self.import_info.setText(
-            f"{n} lines on {layers} layers from {self.project.import_source or 'the drawing'}.  "
-            "1) Pick a material and click areas with the fill tool (A).  2) Convert to model.  "
-            "3) Boundary conditions.  4) Calculate.  5) Report."
+            f"<b>DXF Import</b>  Press <b>DXF Conversion</b> to turn the lines into domains "
+            f"({n} lines on {layers} layers from {self.project.import_source or 'the drawing'})."
             if n else "No drawing imported. Use File > Import DXF.")
+        if hasattr(self, "sheet_tabs"):
+            self._update_import_bar()
 
     def _snapshot(self):
         return json.dumps(self.project.to_dict())
@@ -459,9 +777,17 @@ class MainWindow(QMainWindow):
         self.res = None
         self._set_title()
         self._refresh_panels()
+        self._report_context()
+
+    @staticmethod
+    def _model_part(d):
+        return {k: d.get(k) for k in ("regions", "assignments", "materials", "boundary_conditions", "mesh",
+                                      "delta_t", "psi_references")}
 
     def _restore(self, state):
         sel = self.canvas.selected
+        same_model = self._model_part(self.project.to_dict()) == self._model_part(json.loads(state))
+        res, calc = self.res, self._calc_project
         self.project = Project.from_dict(json.loads(state))
         self._state = state
         for c in (self.canvas, self.import_canvas):
@@ -474,6 +800,11 @@ class MainWindow(QMainWindow):
         self._refresh_panels()
         self.dirty = True
         self._set_title()
+        names = [p.get("name") for p in self.project.reports]
+        cur = self.sheet()
+        self.res, self._calc_project = (res, calc) if same_model else (None, None)
+        self._fill_sheet_tabs(cur if cur in FIXED_SHEETS or cur in names else "Master-Report")
+        self._report_context()
 
     def undo(self):
         if self.undo_stack:
@@ -695,9 +1026,10 @@ class MainWindow(QMainWindow):
         self.dirty = True
         self._set_title()
         self.set_sheet("Import")
-        self.set_tool("fill")
+        self.set_tool("select")
         self.import_canvas.zoom_fit()
         self.canvas.zoom_fit()
+        self.statusBar().showMessage("Press DXF Conversion to turn the drawing into domains.", 15000)
 
     def insert_dxf(self):
         path, _ = QFileDialog.getOpenFileName(self, "Insert DXF drawing", self.settings.value("dxfdir", ""),
@@ -729,48 +1061,55 @@ class MainWindow(QMainWindow):
         return True
 
     def convert_to_model(self):
+        """DXF Conversion: every closed area of the visible layers becomes a domain.
+
+        Areas take the material of their layer from the template's layer table (chambers
+        inside a profile excepted), else the default material (Unventilated air cavity). Areas already filled on the
+        Import sheet are kept. Then the Model sheet opens with Assign Properties."""
         if not self.project.import_lines:
             QMessageBox.information(self, "Blixo", "Import a DXF drawing first (File > Import DXF).")
             return
         from ..dxf_import import faces_to_regions, find_faces, unassigned_faces
-        visible = sorted({ln["layer"] for ln in self.project.import_lines} - self.canvas.hidden_layers)
-        dlg = ConvertDialog(self.project, visible, self)
-        if dlg.exec() != QDialog.Accepted:
-            return
+        from ..library import AIR_CAVITY
+        visible = {ln["layer"] for ln in self.project.import_lines} - self.canvas.hidden_layers
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            faces = find_faces(self.project.import_lines, layers=dlg.layers())
-            if not dlg.keep.isChecked():
-                self.project.regions = []
-            elif self.project.regions:
+            faces = find_faces(self.project.import_lines, layers=visible)
+            if self.project.regions:
                 faces = unassigned_faces(self.project, faces)
-            n = len(self.project.regions)
-            if dlg.add_rest.isChecked():
-                faces_to_regions(self.project, faces, dlg.solid.currentText(),
-                                 dlg.cavity.currentText() if dlg.nesting.isChecked() else None,
-                                 use_layers=dlg.use_layers.isChecked())
+            default = AIR_CAVITY if AIR_CAVITY in self.project.materials else self.canvas.current_material
+            if default not in self.project.materials:
+                self.project.materials[AIR_CAVITY] = default_materials()[AIR_CAVITY]
+                default = AIR_CAVITY
+            # mapped layers take their material; chambers inside a profile stay air cavities
+            faces_to_regions(self.project, faces, default, default, use_layers=True)
             n = len(self.project.regions)
         finally:
             QApplication.restoreOverrideCursor()
         if n == 0:
             QMessageBox.warning(self, "Blixo", "No closed areas were found. Outlines with gaps cannot be "
-                                "converted; close them or draw the regions with the polygon tool.")
+                                "converted; close them or draw the domains with the polygon tool.")
             return
         self.canvas.selected = []
         self.canvas.show_import = False
         self.style_tab.drawing.blockSignals(True)
         self.style_tab.drawing.setChecked(False)
         self.style_tab.drawing.blockSignals(False)
-        self.commit("Convert to model")
+        self.commit("DXF Conversion")
         self.set_sheet("Model")
         self.canvas.zoom_fit()
-        undefined = sum(1 for r in self.project.regions if r.material == UNDEFINED)
-        msg = f"The model has {n} regions. Next: pick boundary conditions on the right and click the outer edges."
-        if undefined:
-            msg += (f" {undefined} still have 'Undefined material' (red): pick a material and click them "
-                    "with the paint tool (M).")
-        self.statusBar().showMessage(msg, 20000)
-        self.set_tool("paint" if undefined else "boundary")
+        if self.canvas.current_material in (None, UNDEFINED, AIR_CAVITY):
+            nxt = next((n_ for n_, m in self.project.materials.items() if m.category != "Default"), None)
+            if nxt:
+                self._on_material_pick(nxt)
+        self.set_tool("paint")
+        self.statusBar().showMessage(
+            f"{n} domains. Assign Properties: pick a material in the Materials list and click the domains. "
+            "Then set the boundary conditions and calculate (F5).", 20000)
+
+    def _show_layer_table(self):
+        self.lib_dock.show()
+        self.lib_tabs.setCurrentWidget(self.layers_tab)
 
     def _layers_visibility(self):
         hidden = self.layers_tab.hidden()
@@ -794,8 +1133,8 @@ class MainWindow(QMainWindow):
                 self.set_sheet("Model")
         target.set_tool(tool)
         if tool == "boundary":
-            self.bc_dock.show()
-            self.bc_dock.raise_()
+            self.lib_dock.show()
+            self.lib_tabs.setCurrentWidget(self.bc_tab_left)
         elif tool in ("fill", "paint", "rect", "ellipse", "polygon"):
             self.lib_tabs.setCurrentWidget(self.materials_tab)
         target.setFocus()
@@ -893,7 +1232,16 @@ class MainWindow(QMainWindow):
     def _on_material_pick(self, name):
         self.canvas.current_material = name
         self.import_canvas.current_material = name
+        if self.sender() is self.canvas:
+            self.materials_tab.fill(self.project, name)
+        if not self.canvas.selected:
+            self.props.show_material(self.project, name)
         self.statusBar().showMessage(f"Current material: {name}", 4000)
+
+    def _on_bc_pick(self, name):
+        self.canvas.current_bc = name
+        self.bc_tab_left.select(name)
+        self.props.show_bc(self.project, name)
 
     def _apply_material(self):
         if self.canvas.selected and self.canvas.current_material:
@@ -1021,9 +1369,19 @@ class MainWindow(QMainWindow):
         self._worker.progress.connect(self._on_progress)
         self._worker.finished.connect(self._on_done)
         self._worker.failed.connect(self._on_failed)
+        if self.calc_dialog is None:
+            self.calc_dialog = CalculationDialog(self)
+            self.calc_dialog.stopRequested.connect(self._stop_calculation)
+        self.calc_dialog.start()
+        self.calc_dialog.show()
+        self.calc_dialog.raise_()
         self.progress.setValue(0)
         self.progress.show()
         self._thread.start()
+
+    def _stop_calculation(self):
+        if self._thread is not None:
+            self._worker.stop = True
 
     def _end_thread(self):
         self._thread.quit()
@@ -1034,16 +1392,21 @@ class MainWindow(QMainWindow):
     def _on_progress(self, msg, frac):
         self.progress.setValue(int(frac * 100))
         self.statusBar().showMessage(msg)
+        if self.calc_dialog is not None:
+            self.calc_dialog.progress(msg, frac)
 
     def _on_done(self, res):
         self._end_thread()
+        if self.calc_dialog is not None:
+            self.calc_dialog.finish("Successfully terminated")
+            QTimer.singleShot(900, self.calc_dialog.close)
         self.set_results(self._calc_project, res)
         if self._goto_report:
             self._goto_report = False
             self.set_sheet("Report")
 
     def prepare_report(self):
-        """Show the report sheet, calculating first if needed."""
+        """Show the first report page, calculating first if needed."""
         if self.res is None:
             self._goto_report = True
             self.calculate()
@@ -1056,20 +1419,22 @@ class MainWindow(QMainWindow):
         self._calc_project = project
         self.res = res
         self.results.set_results(project, res)
-        self.report.show_report(project, res)
-        self.set_sheet("Results")
+        self._report_context()
         self.statusBar().showMessage(f"Calculated: heat flow {res.heat_in:.3f} W/m, {res.mesh.n_nodes} nodes, "
-                                     f"{res.elapsed:.2f} s", 15000)
+                                     f"{res.elapsed:.2f} s. The report sheets are up to date.", 15000)
 
     def _on_failed(self, msg):
         self._end_thread()
-        QMessageBox.critical(self, "Calculation failed", msg)
+        if self.calc_dialog is not None:
+            self.calc_dialog.finish("Stopped" if not msg else "Failed", ok=False)
+        if msg:
+            QMessageBox.critical(self, "Calculation failed", msg)
 
     def _show_view(self, key):
         if not self._need_results():
             return
         self.results.view.setCurrentIndex(self.results.view.findData(key))
-        self.set_sheet("Results")
+        self.show_result_viewer()
 
     # ------------------------------------------------------- export
     def _need_results(self):
@@ -1087,7 +1452,7 @@ class MainWindow(QMainWindow):
     def export_report(self):
         if not self._need_results():
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export report", "", "PDF (*.pdf)")
+        path, _ = QFileDialog.getSaveFileName(self, "Export calculation protocol", "", "PDF (*.pdf)")
         if path:
             from ..report import write_report
             write_report(self._calc_project, self.res, path)
