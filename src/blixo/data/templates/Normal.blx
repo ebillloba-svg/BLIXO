@@ -6,6 +6,21 @@
   "author": "",
   "materials": [
     {
+      "name": "Unventilated air cavity",
+      "conductivity": 0.025,
+      "conductivity_y": null,
+      "category": "Default",
+      "color": "#d2f3fb",
+      "emissivity": 0.9,
+      "density": null,
+      "specific_heat": null,
+      "kind": "cavity",
+      "cavity_direction": "horizontal",
+      "cavity_ventilation": "unventilated",
+      "cavity_emissivity_2": 0.9,
+      "source": "Equivalent conductivity per EN ISO 10077-2"
+    },
+    {
       "name": "Undefined material",
       "conductivity": 1.0,
       "conductivity_y": null,
@@ -19,21 +34,6 @@
       "cavity_ventilation": "unventilated",
       "cavity_emissivity_2": 0.9,
       "source": "Placeholder: assign a real material before calculating"
-    },
-    {
-      "name": "Unventilated air cavity",
-      "conductivity": 0.025,
-      "conductivity_y": null,
-      "category": "Default",
-      "color": "#ffffff",
-      "emissivity": 0.9,
-      "density": null,
-      "specific_heat": null,
-      "kind": "cavity",
-      "cavity_direction": "horizontal",
-      "cavity_ventilation": "unventilated",
-      "cavity_emissivity_2": 0.9,
-      "source": "Equivalent conductivity per EN ISO 10077-2"
     },
     {
       "name": "Concrete, reinforced (1% steel)",

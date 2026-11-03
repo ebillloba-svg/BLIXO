@@ -1,18 +1,14 @@
 """Dock panels, import/convert dialogs and the report sheet."""
 from __future__ import annotations
 
-import io
-
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
-                               QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+                               QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout,
                                QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
-                               QRadioButton, QScrollArea, QTableWidget, QTableWidgetItem, QToolButton,
+                               QTableWidget, QTableWidgetItem, QToolButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from ..dxf_import import UNIT_NAMES
-from ..library import AIR_CAVITY, UNDEFINED
 from ..templates import DEFAULT_TEMPLATE, list_templates
 from .icons import icon, swatch
 
@@ -88,69 +84,6 @@ class ImportDxfDialog(QFileDialog):
         name = self.template.currentText()
         template = data if data and str(data).lower().endswith((".blx", ".flt")) else name
         return (files[0] if files else None, template, self.units.currentData())
-
-
-class ConvertDialog(QDialog):
-    """Options for turning the imported drawing into model regions."""
-
-    def __init__(self, project, layers, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("Convert drawing to model")
-        lay = QVBoxLayout(self)
-        intro = QLabel("Areas you filled with a material on the Import sheet become the model. Closed areas "
-                       "you did not fill can be converted too, as solid or cavity.")
-        intro.setWordWrap(True)
-        lay.addWidget(intro)
-        g = QGroupBox("Layers to use")
-        gl = QVBoxLayout(g)
-        self.layer_list = QListWidget()
-        for name in layers:
-            it = QListWidgetItem(name)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked)
-            self.layer_list.addItem(it)
-        gl.addWidget(self.layer_list)
-        lay.addWidget(g)
-        mats = sorted(project.materials)
-        g2 = QGroupBox("Materials")
-        f = QFormLayout(g2)
-        self.solid = QComboBox()
-        self.solid.addItems(mats)
-        self.solid.setCurrentText(UNDEFINED if UNDEFINED in mats else mats[0])
-        self.nesting = QRadioButton("Areas inside other areas alternate between solid and cavity "
-                                    "(profiles with chambers)")
-        self.all_solid = QRadioButton("Every area is solid")
-        self.nesting.setChecked(True)
-        self.cavity = QComboBox()
-        self.cavity.addItems(mats)
-        self.cavity.setCurrentText(AIR_CAVITY if AIR_CAVITY in mats else mats[0])
-        self.use_layers = QCheckBox("Use the template's layer to material table first")
-        self.use_layers.setChecked(bool(project.layer_materials))
-        assigned = bool(project.regions)
-        self.keep = QCheckBox(f"Keep the {len(project.regions)} areas you already assigned a material to")
-        self.keep.setChecked(assigned)
-        self.keep.setEnabled(assigned)
-        self.add_rest = QCheckBox("Convert the other closed areas too")
-        self.add_rest.setChecked(not assigned)
-        f.addRow(self.keep)
-        f.addRow(self.add_rest)
-        f.addRow("Solid areas", self.solid)
-        f.addRow(self.nesting)
-        f.addRow(self.all_solid)
-        f.addRow("Cavities", self.cavity)
-        f.addRow(self.use_layers)
-        self.nesting.toggled.connect(self.cavity.setEnabled)
-        lay.addWidget(g2)
-        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText("Convert")
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
-        self.resize(520, 520)
-
-    def layers(self):
-        return {self.layer_list.item(i).text() for i in range(self.layer_list.count())
-                if self.layer_list.item(i).checkState() == Qt.Checked}
 
 
 # ---------------------------------------------------------------- library dock
@@ -402,24 +335,41 @@ class MaterialsTab(QWidget):
 
 
 class BoundariesTab(QWidget):
+    """Project boundary conditions (Interior, Exterior, Special) above the BC database."""
     picked = Signal(str)
     tagChanged = Signal(str)
+    added = Signal(str)
 
     def __init__(self, on_assign, on_new, on_edit, on_delete):
         super().__init__()
+        from PySide6.QtWidgets import QSplitter
+        from ..library import default_boundary_conditions
+        self._database = default_boundary_conditions()
         lay = QVBoxLayout(self)
         lay.setContentsMargins(2, 2, 2, 2)
         bar = QHBoxLayout()
-        bar.addWidget(_mini_button("boundary", "Assign to edges (boundary tool)", on_assign))
+        bar.addWidget(_mini_button("boundary", "Boundary condition tool", on_assign))
         bar.addWidget(_mini_button("new", "New boundary condition", on_new))
         bar.addWidget(_mini_button("settings", "Edit boundary condition", on_edit))
         bar.addWidget(_mini_button("delete", "Delete boundary condition", on_delete))
         bar.addStretch(1)
         lay.addLayout(bar)
-        self.list = QListWidget()
-        self.list.currentItemChanged.connect(self._pick)
-        self.list.itemDoubleClicked.connect(lambda *_: on_edit())
-        lay.addWidget(self.list, 1)
+        split = QSplitter(Qt.Vertical)
+        self.tree = _tree(["Boundary conditions", "θ"])
+        self.tree.currentItemChanged.connect(self._pick)
+        self.tree.itemDoubleClicked.connect(lambda it, _c: on_edit() if it.data(0, Qt.UserRole) else None)
+        split.addWidget(self.tree)
+        db = QWidget()
+        dl = QVBoxLayout(db)
+        dl.setContentsMargins(0, 4, 0, 0)
+        dl.addWidget(QLabel("<b>BC database</b>"))
+        self.db_tree = _tree(["Boundary condition", "θ"])
+        self.db_tree.setToolTip("Double-click to add it to the project")
+        self.db_tree.itemDoubleClicked.connect(self._add_from_db)
+        dl.addWidget(self.db_tree, 1)
+        split.addWidget(db)
+        split.setSizes([300, 200])
+        lay.addWidget(split, 1)
         row = QHBoxLayout()
         row.addWidget(QLabel("U-value tag"))
         self.tag = QComboBox()
@@ -428,28 +378,78 @@ class BoundariesTab(QWidget):
         self.tag.currentTextChanged.connect(lambda t: self.tagChanged.emit(t.strip()))
         row.addWidget(self.tag, 1)
         lay.addLayout(row)
+        self._project = None
+
+    @staticmethod
+    def group_of(bc):
+        if bc.kind == "robin":
+            return "Interior" if bc.temperature >= 10 else "Exterior"
+        return "Special"
+
+    def _item(self, bc, bold=False):
+        it = QTreeWidgetItem([bc.name, f"{bc.temperature:g} °C" if bc.kind in ("robin", "temperature") else ""])
+        it.setIcon(0, swatch(bc.color))
+        it.setData(0, Qt.UserRole, bc.name)
+        it.setToolTip(0, bc.description or bc.name)
+        if bold:
+            f = it.font(0)
+            f.setBold(True)
+            it.setFont(0, f)
+        return it
 
     def fill(self, project, current):
-        self.list.blockSignals(True)
-        self.list.clear()
+        self._project = project
+        self.tree.blockSignals(True)
+        self.tree.clear()
         used = {a.bc for a in project.assignments}
+        groups = {}
+        for title in ("Interior", "Exterior", "Special"):
+            g = QTreeWidgetItem([title])
+            g.setIcon(0, icon("open"))
+            self.tree.addTopLevelItem(g)
+            groups[title] = g
         for bc in project.boundary_conditions.values():
-            label = bc.name + (f"   [{bc.temperature:g} °C]" if bc.kind in ("robin", "temperature") else "")
-            it = QListWidgetItem(swatch(bc.color), label)
-            it.setData(Qt.UserRole, bc.name)
-            it.setToolTip(bc.description or bc.name)
-            if bc.name in used:
-                f = it.font()
-                f.setBold(True)
-                it.setFont(f)
-            self.list.addItem(it)
+            it = self._item(bc, bc.name in used)
+            groups[self.group_of(bc)].addChild(it)
             if bc.name == current:
-                self.list.setCurrentItem(it)
-        self.list.blockSignals(False)
+                self.tree.setCurrentItem(it)
+        for g in groups.values():
+            g.setExpanded(True)
+        self.tree.blockSignals(False)
+        self.db_tree.clear()
+        cats = {}
+        for bc in self._database.values():
+            if bc.name in project.boundary_conditions:
+                continue
+            title = self.group_of(bc)
+            if title not in cats:
+                cats[title] = QTreeWidgetItem([title])
+                cats[title].setIcon(0, icon("open"))
+                self.db_tree.addTopLevelItem(cats[title])
+            cats[title].addChild(self._item(bc))
+
+    def select(self, name):
+        self.tree.blockSignals(True)
+        for i in range(self.tree.topLevelItemCount()):
+            g = self.tree.topLevelItem(i)
+            for k in range(g.childCount()):
+                if g.child(k).data(0, Qt.UserRole) == name:
+                    self.tree.setCurrentItem(g.child(k))
+        self.tree.blockSignals(False)
 
     def _pick(self, item, _prev=None):
-        if item is not None:
-            self.picked.emit(item.data(Qt.UserRole))
+        if item is not None and item.data(0, Qt.UserRole):
+            self.picked.emit(item.data(0, Qt.UserRole))
+
+    def _add_from_db(self, item, _col=0):
+        import copy
+        name = item.data(0, Qt.UserRole) if item is not None else None
+        if not name or self._project is None:
+            return
+        self._project.boundary_conditions[name] = copy.deepcopy(self._database[name])
+        self.added.emit(name)
+        self.picked.emit(name)
+        self.fill(self._project, name)
 
 
 class ComponentsTab(QWidget):
@@ -566,6 +566,115 @@ class PropertiesPanel(QWidget):
         head.setExpanded(True)
         self._busy = False
 
+    def _head(self, title):
+        self._busy = True
+        self.tree.clear()
+        head = QTreeWidgetItem([title, ""])
+        f = head.font(0)
+        f.setBold(True)
+        head.setFont(0, f)
+        self.tree.addTopLevelItem(head)
+        head.setExpanded(True)
+        return head
+
+    def show_material(self, project, name):
+        """Properties of a material picked in the Materials list."""
+        m = project.materials.get(name) if project else None
+        if m is None:
+            return
+        self.project, self.selected = project, []
+        head = self._head("Materials")
+        rows = [("Name", m.name), ("Color", m.color.upper()),
+                ("Type", "Air cavity" if m.kind == "cavity" else "Normal")]
+        if m.kind == "cavity":
+            rows += [("Ventilation", m.cavity_ventilation), ("Heat flow direction", m.cavity_direction),
+                     ("Emissivity ε", f"{m.emissivity:g}")]
+        else:
+            rows += [("Lambda λ [W/(m·K)]", f"{m.kx:g}" + (f" / {m.ky:g}" if m.conductivity_y is not None else "")),
+                     ("Emissivity ε [-]", f"{m.emissivity:g}"),
+                     ("Density ρ [kg/m³]", "" if m.density is None else f"{m.density:g}"),
+                     ("Specific heat c [J/(kg·K)]", "" if m.specific_heat is None else f"{m.specific_heat:g}")]
+        rows.append(("Description", m.source or m.category))
+        for k, v in rows:
+            it = QTreeWidgetItem(head, [k, v])
+            if k == "Color":
+                it.setIcon(1, swatch(m.color))
+        self._busy = False
+
+    def show_bc(self, project, name):
+        """Properties of a boundary condition picked in the Boundary list."""
+        b = project.boundary_conditions.get(name) if project else None
+        if b is None:
+            return
+        self.project, self.selected = project, []
+        head = self._head("Boundary conditions")
+        kinds = {"robin": "Climate (surface resistance)", "temperature": "Fixed temperature",
+                 "flux": "Heat flux", "adiabatic": "Symmetry / model section (adiabatic)"}
+        rows = [("Name", b.name), ("Color", b.color.upper()), ("Type", kinds.get(b.kind, b.kind))]
+        if b.kind in ("robin", "temperature"):
+            rows.append(("Temperature [°C]", f"{b.temperature:g}"))
+        if b.kind == "robin":
+            rows.append(("R [m²·K/W]", f"{b.resistance:g}"))
+        if b.kind == "flux":
+            rows.append(("Heat flux density [W/m²]", f"{b.heat_flux:g}"))
+        rows.append(("Description", b.description))
+        for k, v in rows:
+            it = QTreeWidgetItem(head, [k, v])
+            if k == "Color":
+                it.setIcon(1, swatch(b.color))
+        self._busy = False
+
+    def show_report_item(self, d, on_change, on_image=None):
+        """Properties of a report object; edits call on_change(description)."""
+        from ..reports import LAYER_LABELS, RESULT_LAYERS, VALUE_KINDS
+        names = {"result": "Result object", "materials_table": "Materials table", "color_scale": "Temperature scale",
+                 "results_table": "Results table", "frame_formula": "Frame U-value Uf", "value": "Value",
+                 "text": "Text", "image": "Image", "line": "Line", "rect": "Rectangle", "ellipse": "Ellipse"}
+        self.selected = []
+        head = self._head("Selected object")
+        self._report_item, self._report_change = d, on_change
+        QTreeWidgetItem(head, ["Object", names.get(d.get("type"), d.get("type", ""))])
+        if d.get("type") == "result":
+            g = QTreeWidgetItem(head, ["Results and attributes", ""])
+            g.setExpanded(True)
+            for k in RESULT_LAYERS:
+                it = QTreeWidgetItem(g, [LAYER_LABELS[k], ""])
+                it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                it.setCheckState(1, Qt.Checked if d.get("layers", {}).get(k) else Qt.Unchecked)
+                it.setData(1, Qt.UserRole, ("layer", k))
+        if d.get("type") == "text":
+            self._editable(head, "Text", d.get("text", ""), ("rtext", "text"))
+            self._editable(head, "Size [pt]", f"{d.get('size', 9):g}", ("rnum", "size"))
+            it = QTreeWidgetItem(head, ["Bold", ""])
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(1, Qt.Checked if d.get("bold") else Qt.Unchecked)
+            it.setData(1, Qt.UserRole, ("rbool", "bold"))
+        if d.get("type") == "value":
+            mi = QTreeWidgetItem(head, ["Value", ""])
+            combo = QComboBox()
+            for k, v in VALUE_KINDS.items():
+                combo.addItem(v, k)
+            combo.setCurrentIndex(max(0, combo.findData(d.get("kind"))))
+
+            def set_kind(*_):
+                d["kind"] = combo.currentData()
+                on_change("Value")
+            combo.activated.connect(set_kind)
+            self.tree.setItemWidget(mi, 1, combo)
+        if d.get("type") in ("line", "rect", "ellipse"):
+            self._editable(head, "Color", d.get("color", "#222222"), ("rtext", "color"))
+            self._editable(head, "Line width [mm]", f"{d.get('width', 0.3):g}", ("rnum", "width"))
+        if d.get("type") == "image" and on_image is not None:
+            mi = QTreeWidgetItem(head, ["Picture", ""])
+            b = QPushButton("Choose…")
+            b.clicked.connect(on_image)
+            self.tree.setItemWidget(mi, 1, b)
+        dim = QTreeWidgetItem(head, ["Position and size [mm]", ""])
+        for key, label in (("x", "x"), ("y", "y"), ("w", "Width"), ("h", "Height")):
+            self._editable(dim, label, f"{float(d.get(key, 0)):.2f}", ("rnum", key))
+        dim.setExpanded(True)
+        self._busy = False
+
     def _editable(self, parent, label, value, key):
         it = QTreeWidgetItem(parent, [label, value])
         it.setFlags(it.flags() | Qt.ItemIsEditable)
@@ -577,6 +686,23 @@ class PropertiesPanel(QWidget):
             return
         key = item.data(1, Qt.UserRole)
         text = item.text(1)
+        if isinstance(key, tuple) and key[0] in ("layer", "rtext", "rnum", "rbool"):
+            d = getattr(self, "_report_item", None)
+            if d is None:
+                return
+            if key[0] == "layer":
+                d.setdefault("layers", {})[key[1]] = item.checkState(1) == Qt.Checked
+            elif key[0] == "rbool":
+                d[key[1]] = item.checkState(1) == Qt.Checked
+            elif key[0] == "rnum":
+                try:
+                    d[key[1]] = float(text.replace(",", "."))
+                except ValueError:
+                    return
+            else:
+                d[key[1]] = text
+            self._report_change("Report object")
+            return
         p = self.project
         if key == "pname":
             p.name = text
@@ -724,71 +850,36 @@ class UCalculator(QDialog):
             self.accept()
 
 
-# ------------------------------------------------------------------ report
-class ReportView(QWidget):
-    def __init__(self, on_export):
-        super().__init__()
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        bar = QHBoxLayout()
-        bar.setContentsMargins(6, 4, 6, 4)
-        self.info = QLabel("Calculate the model (F5) to create the report.")
-        export = QPushButton(icon("report"), "Export PDF…")
-        export.clicked.connect(on_export)
-        bar.addWidget(self.info, 1)
-        bar.addWidget(export)
-        lay.addLayout(bar)
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setStyleSheet("QScrollArea { background: #8a8f99; }")
-        self.pages = QWidget()
-        self.pages.setStyleSheet("background: #8a8f99;")
-        self.pages_lay = QVBoxLayout(self.pages)
-        self.pages_lay.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
-        self.pages_lay.setSpacing(16)
-        self.scroll.setWidget(self.pages)
-        lay.addWidget(self.scroll, 1)
-
-    def clear(self, text="Calculate the model (F5) to create the report."):
-        while self.pages_lay.count():
-            w = self.pages_lay.takeAt(0).widget()
-            if w:
-                w.deleteLater()
-        self.info.setText(text)
-
-    def show_report(self, project, res):
-        import matplotlib.pyplot as plt
-
-        from ..report import report_figures
-        self.clear()
-        n = 0
-        for fig in report_figures(project, res):
-            buf = io.BytesIO()
-            fig.savefig(buf, format="png", dpi=80)
-            plt.close(fig)
-            img = QImage.fromData(buf.getvalue())
-            lbl = QLabel()
-            lbl.setPixmap(QPixmap.fromImage(img))
-            lbl.setStyleSheet("background: white; border: 1px solid #555;")
-            self.pages_lay.addWidget(lbl)
-            n += 1
-        self.info.setText(f"Report preview: {n} pages")
-
-
 # ---------------------------------------------------------------- toolbox
-TOOLBOX = (
-    ("Tools", (("tool_select", "Select / move / edit points"), ("rotate", "Rotate 90°"),
-               ("tool_paint", "Assign material"), ("tool_fill", "Fill closed area"), ("tool_erase", "Erase"),
-               ("tool_measure", "Measure distance"), ("zoomfit", "Zoom to fit"))),
-    ("Objects", (("tool_rect", "Rectangle"), ("tool_ellipse", "Ellipse"), ("tool_polygon", "Polygon"),
-                 ("tool_cavity", "Air cavity"), ("tool_boundary", "Boundary condition"))),
-    ("Steps", (("import", "Import DXF…"), ("convert", "Convert to model…"), ("calculate", "Calculate"),
-               ("prepare", "Prepare report"))),
-)
+TOOLBOX = {
+    "Import": (
+        ("Tools", (("tool_select", "Select, move"), ("tool_erase", "Erase"), ("tool_measure", "Measure distance"),
+                   ("zoomfit", "Zoom to fit"))),
+        ("Objects", (("convert", "DXF Conversion"),)),
+    ),
+    "Model": (
+        ("Tools", (("tool_select", "Select, move, edit points"), ("rotate", "Rotate 90°"),
+                   ("tool_paint", "Assign Properties"), ("tool_erase", "Erase"), ("tool_measure", "Measure distance"),
+                   ("tool_fill", "Fill closed area"), ("zoomfit", "Zoom to fit"))),
+        ("Objects", (("tool_rect", "Rectangular domain"), ("tool_ellipse", "Elliptical domain"),
+                     ("tool_polygon", "Polygon domain"), ("tool_cavity", "Air cavity (EN ISO 10077-2)"),
+                     ("tool_boundary", "Boundary condition"))),
+    ),
+    "Report": (
+        ("Tools", (("rtool_select", "Select, move, scale"), ("delete", "Erase"), ("zoomfit", "Zoom to page"))),
+        ("Objects", (("rtool_result", "Result object"), ("rtool_value", "Value (U, Φ, ψ, fRsi…)"),
+                     ("rtool_frame_formula", "Frame U-value Uf"), ("framemat", "Frame materials…"),
+                     ("rtool_materials_table", "Materials table"), ("rtool_color_scale", "Temperature scale"),
+                     ("rtool_results_table", "Results table"))),
+        ("Drawing", (("rtool_line", "Line"), ("rtool_rect", "Rectangle"), ("rtool_ellipse", "Ellipse"),
+                     ("rtool_text", "Text"), ("rtool_image", "Image (logo)…"))),
+    ),
+}
 
 
 class ToolboxPanel(QWidget):
-    """Right-hand toolbox: tools, objects, workflow steps and recent documents."""
+    """Right-hand toolbox. Its tools change with the sheet (Import, Model or a report),
+    followed by the open documents and Open / Import / New."""
 
     def __init__(self, actions, open_path):
         super().__init__()
@@ -804,16 +895,27 @@ class ToolboxPanel(QWidget):
         lay.addWidget(self.tree, 1)
         self.setMinimumWidth(200)
         self._tool_items = {}
-        for title, items in TOOLBOX:
+        self._recent = []
+        self.kind = None
+        self.set_sheet("Model")
+
+    def set_sheet(self, kind):
+        kind = "Report" if kind not in TOOLBOX else kind
+        if kind == self.kind:
+            return
+        self.kind = kind
+        self.tree.clear()
+        self._tool_items = {}
+        for title, items in TOOLBOX[kind]:
             g = self._group(title)
             for key, text in items:
-                a = actions.get(key)
+                a = self._actions.get(key)
                 if a is None:
                     continue
                 it = QTreeWidgetItem([text])
                 it.setIcon(0, a.icon())
                 it.setData(0, Qt.UserRole, ("action", key))
-                tip = a.toolTip()
+                tip = text
                 if a.shortcut().toString():
                     tip = f"{text}  ({a.shortcut().toString()})"
                 it.setToolTip(0, tip)
@@ -822,10 +924,11 @@ class ToolboxPanel(QWidget):
             g.setExpanded(True)
         self.docs = self._group("Documents")
         self.docs.setExpanded(True)
+        self._fill_recent()
         g = self._group("Open / Import / New")
         for key, text in (("open", "Open…"), ("import", "Import DXF…"), ("new", "New")):
             it = QTreeWidgetItem([text])
-            it.setIcon(0, actions[key].icon())
+            it.setIcon(0, self._actions[key].icon())
             it.setData(0, Qt.UserRole, ("action", key))
             g.addChild(it)
         g.setExpanded(True)
@@ -840,7 +943,12 @@ class ToolboxPanel(QWidget):
         return g
 
     def set_recent(self, paths):
+        self._recent = list(paths)
+        self._fill_recent()
+
+    def _fill_recent(self):
         from pathlib import Path
+        paths = self._recent
         self.docs.takeChildren()
         names = [Path(p).name for p in paths[:8]]
         for p in paths[:8]:
@@ -858,7 +966,7 @@ class ToolboxPanel(QWidget):
             self.docs.addChild(it)
 
     def set_current_tool(self, tool):
-        key = f"tool_{tool}"
+        key = tool if tool.startswith("rtool_") else f"tool_{tool}"
         it = self._tool_items.get(key)
         self.tree.blockSignals(True)
         self.tree.setCurrentItem(it) if it is not None else self.tree.clearSelection()

@@ -60,10 +60,12 @@ def load_template(name) -> Project:
         path = Path(name)
     else:
         path = list_templates().get(name)
+    from .reports import copy_layout, ensure_pages
     if path is None:
         p = Project()
         p.materials = default_materials()
         p.boundary_conditions = default_boundary_conditions()
+        ensure_pages(p)
         return p
     if path.suffix.lower() == ".flt":
         from .flt_import import flt_to_template
@@ -78,6 +80,8 @@ def load_template(name) -> Project:
             p.materials.setdefault(k, v)
     if "Adiabatic" not in p.boundary_conditions:
         p.boundary_conditions["Adiabatic"] = default_boundary_conditions()["Adiabatic"]
+    copy_layout(t, p)
+    ensure_pages(p)
     return p
 
 
@@ -87,6 +91,8 @@ def save_template(project: Project, name: str) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     t = Project(name=name, materials=project.materials, boundary_conditions=project.boundary_conditions,
                 layer_materials=project.layer_materials, mesh=project.mesh, author=project.author)
+    from .reports import copy_layout
+    copy_layout(project, t)
     safe = "".join(ch for ch in name if ch not in '<>:"/\\|?*').strip() or "Template"
     path = d / f"{safe}.blx"
     t.save(path)

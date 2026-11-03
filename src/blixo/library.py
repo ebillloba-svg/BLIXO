@@ -103,10 +103,10 @@ PANEL = "Panel"
 
 def default_materials() -> dict:
     out = {
+        AIR_CAVITY: Material(AIR_CAVITY, 0.025, category="Default", color="#d2f3fb", kind="cavity",
+                             source="Equivalent conductivity per EN ISO 10077-2"),
         UNDEFINED: Material(UNDEFINED, 1.0, category="Default", color="#ff2020",
                             source="Placeholder: assign a real material before calculating"),
-        AIR_CAVITY: Material(AIR_CAVITY, 0.025, category="Default", color="#ffffff", kind="cavity",
-                             source="Equivalent conductivity per EN ISO 10077-2"),
         PANEL: Material(PANEL, 0.035, category="Default", color="#3f6fd8",
                         source="Insulation panel replacing the glazing, EN ISO 10077-2 (λ = 0.035)"),
     }

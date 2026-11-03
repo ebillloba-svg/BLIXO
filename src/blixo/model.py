@@ -121,6 +121,12 @@ class Project:
     import_source: str = ""
     # DXF layer name -> material name, used when converting imports
     layer_materials: dict = field(default_factory=dict)
+    # Report sheets: the master page (letterhead shown under every page) and
+    # the report pages. A page is {"name": str, "items": [dict, ...]}; see reports.py.
+    master: dict = field(default_factory=dict)
+    reports: list = field(default_factory=list)
+    # Frame U-value (EN ISO 10077-2): {"materials": [...], "panel": name or ""}
+    frame: dict = field(default_factory=dict)
 
     # ---- convenience -------------------------------------------------
     def add_material(self, m: Material) -> Material:
@@ -163,6 +169,9 @@ class Project:
             "import_lines": self.import_lines,
             "import_source": self.import_source,
             "layer_materials": self.layer_materials,
+            "master": self.master,
+            "reports": self.reports,
+            "frame": self.frame,
         }
 
     @classmethod
@@ -183,6 +192,9 @@ class Project:
         p.import_lines = d.get("import_lines", [])
         p.import_source = d.get("import_source", "")
         p.layer_materials = d.get("layer_materials", {})
+        p.master = d.get("master", {}) or {}
+        p.reports = d.get("reports", []) or []
+        p.frame = d.get("frame", {}) or {}
         return p
 
     def save(self, path) -> None:

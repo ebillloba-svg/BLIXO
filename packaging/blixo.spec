@@ -9,6 +9,7 @@ a = Analysis(
     datas=[(str(root / "src" / "blixo" / "data"), "blixo/data"),
            (str(root / "examples"), "examples")],
     hiddenimports=["matplotlib.backends.backend_qtagg", "matplotlib.backends.backend_pdf",
+                   "matplotlib.backends.backend_agg", "PySide6.QtPrintSupport",
                    "scipy.sparse.linalg", "scipy.spatial", "olefile"],
     excludes=["tkinter", "PyQt5", "PyQt6", "IPython", "pytest",
               # Qt modules Blixo does not use (keeps the installer small)
