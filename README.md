@@ -48,17 +48,23 @@ with the sheet.
 4. **Assign Properties.** Pick a material in the Materials list (project materials above the material
    database; double-click a database entry to add it) and click the domains. The box next to the cursor
    shows the current material, and you can change it there.
-5. **Boundary Condition.** Pick a condition in the Boundary tab and click a **start point** on the outer
-   border, then an **end point**. Everything between them gets the condition, with a preview while you
-   move. Right-click switches to the other way round, and Esc cancels. Start and end points can be in
-   the middle of an edge. Edges without a condition are adiabatic (symmetry / model section).
+5. **Boundary Condition.** First the **inner** side: click its **start point** and its **end point** on
+   the border. Then the **outer** side: start point, end point. Everything between the two points gets
+   the side's condition (by default the first Interior and the first Exterior condition; pick another in
+   the Boundary tab or in the box next to the cursor), with a preview while you move. Right-click
+   switches to the other way round, Tab switches between the inner and outer side, and Esc cancels.
+   Start and end points can be in the middle of an edge. Edges without a condition are adiabatic
+   (symmetry / model section).
 6. **Calculate** (F5 or ▶). The Calculation window shows the status, the time, the progress and a
    protocol, and has a Stop button. You stay on the Model sheet.
 7. **Report pages.** Report 1 shows the materials with a materials table (λ, ε, area). Report 2 shows the
    isotherms and the temperature field with a colour scale and the key figures. Report 3 shows the
    **frame U-value Uf** (EN ISO 10077-2), Uf = (Φ/ΔT − Up·bp)/bf, with Up (1D through the panel), bp and
-   bf drawn as dimensions. **Results → Frame materials…** sets which materials make up the frame and
-   which one is the panel. You can drag and resize every object, and delete it with Del. The Toolbox
+   bf drawn as dimensions. The **U-value…** tool in the Toolbox asks which value to calculate (Uf with the
+   formula, Uf or Up), then for the frame materials, and places it where you click. **Results → Frame
+   materials…** sets which materials make up the frame, which one is the panel, and optionally fixed
+   widths bf and bp. A frame between two panels (a mullion, a T-profile or an interlock) counts both
+   panel widths. You can drag and resize every object, and delete it with Del. The Toolbox
    inserts result objects, values (U, Φ, ψ, fRsi, θsi,min), tables, text, lines, rectangles, ellipses and
    images. Properties switches a result object's layers (materials, temperature field, isotherms,
    boundary conditions, mesh, frame dimensions, legend). **+** adds a page, and double-clicking a page
@@ -71,9 +77,16 @@ with the sheet.
 10. **Results → Result viewer** has all the result plots (temperature, isotherms, heat flux, infrared,
     fRsi, mesh), with temperatures shown under the mouse pointer.
 
+**Flixo projects (.flx)**: **File → Open** opens a Flixo project: its domains with their materials, the
+air cavities, the boundary conditions and the frame widths bf and bp of its Uf formula. Blixo then
+calculates the model itself; the mesh and results in the .flx are not used, and the file is saved as a
+new Blixo project. The other way round, **File → Export DXF for Flixo or CAD…** writes the model with one
+layer per material, named and coloured like the material, and the boundary conditions as lines on
+"BC …" layers, for Flixo's DXF import and its layer table. Blixo does not write .flx files.
+
 **Flixo templates (.flt)**: **File → Import Flixo templates (.flt)…** reads the materials (conductivity,
-colour) and boundary conditions (temperature, surface resistance) from your own .flt files and saves
-them as Blixo templates. A .flt file in a template folder, or one picked with **Browse…**, also works
+colour), boundary conditions (temperature, surface resistance) and the pictures on the report pages
+(logo, watermark) from your own .flt files and saves them as Blixo templates. A .flt file in a template folder, or one picked with **Browse…**, also works
 directly. **File → Template folders…** adds a shared folder (for example an office network drive) whose
 templates are always listed.
 

@@ -158,7 +158,9 @@ class Mesher:
     def quality(self, max_rounds=80):
         B = 1.0 / (2.0 * math.sin(math.radians(self.min_angle)))
         rmax = self.max_size / math.sqrt(3.0)
+        stalled = 0
         for _ in range(max_rounds):
+            n_before = len(self.pts)
             T, reg = self._triangulate()
             inside = reg >= 0
             P = self.pts
@@ -181,8 +183,27 @@ class Mesher:
             ids = np.nonzero(bad)[0]
             order = np.argsort(-(ratio[ids] / B + R[ids] / rmax))
             ids = ids[order]
-            cc = _circumcentres(a[ids], b[ids], c[ids])
-            self._insert(cc, R[ids])
+            with np.errstate(divide="ignore", invalid="ignore"):
+                cc = _circumcentres(a[ids], b[ids], c[ids])
+            # a flat triangle (three points on a line) has no circumcentre: split its longest side
+            flat = ~np.isfinite(cc).all(axis=1) | (area[ids] <= 1e-300)
+            if flat.any():
+                fa, fb, fc = a[ids][flat], b[ids][flat], c[ids][flat]
+                sides = np.stack([np.linalg.norm(fb - fc, axis=1), np.linalg.norm(fc - fa, axis=1),
+                                  np.linalg.norm(fa - fb, axis=1)], axis=1)
+                k = sides.argmax(axis=1)
+                mids = np.stack([(fb + fc) / 2, (fc + fa) / 2, (fa + fb) / 2], axis=1)
+                cc[flat] = mids[np.arange(len(k)), k]
+            rad = np.where(np.isfinite(R[ids]), R[ids], lmin[ids])
+            keep = np.isfinite(cc).all(axis=1)
+            if not keep.any():
+                self.warnings.append("Some flat triangles could not be refined.")
+                return
+            self._insert(cc[keep], rad[keep])
+            # a few awkward spots (near-flat corners) can take many rounds for a handful of points
+            stalled = stalled + 1 if len(self.pts) - n_before < max(8, 0.0005 * n_before) else 0
+            if stalled >= 3:
+                return
 
     def _insert(self, cand, radius):
         """Insert candidate points, splitting segments they would encroach."""
@@ -247,6 +268,10 @@ class Mesher:
         P = self.pts
         a, b, c = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
         cross = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+        # flat triangles (three points on a line) carry no area and would break the solver
+        solid = np.abs(cross) > 1e-12 * self.scale ** 2
+        if not solid.all():
+            T, reg, cross = T[solid], reg[solid], cross[solid]
         flip = cross < 0
         T[flip] = T[flip][:, [0, 2, 1]]
         # drop unused nodes
