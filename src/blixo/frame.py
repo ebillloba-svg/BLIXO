@@ -37,6 +37,7 @@ class FrameResult:
     frame_box: tuple
     frame_materials: list
     panel_material: str
+    panel_sides: tuple = ()  # visible panel width on each side of the frame, mm
 
 
 def frame_materials(project) -> list:
@@ -91,13 +92,23 @@ def frame_u_value(project, res) -> FrameResult | None:
         return None
     px0, py0, px1, py1 = pu.bounds
     fx0, fy0, fx1, fy1 = fu.bounds
-    axis = "y" if (py1 - py0) >= (px1 - px0) else "x"
+    # the thickness comes from one panel: two panels (a sliding door's interlock) can sit at different depths
+    big = max(getattr(pu, "geoms", [pu]), key=lambda g: g.area)
+    bx0, by0, bx1, by1 = big.bounds
+    axis = "y" if (by1 - by0) >= (bx1 - bx0) else "x"
     if axis == "y":
-        d, p0, p1, f0, f1 = px1 - px0, py0, py1, fy0, fy1
+        d, p0, p1, f0, f1 = bx1 - bx0, py0, py1, fy0, fy1
     else:
-        d, p0, p1, f0, f1 = py1 - py0, px0, px1, fx0, fx1
+        d, p0, p1, f0, f1 = by1 - by0, px0, px1, fx0, fx1
     bf = f1 - f0
-    bp = max(p1 - f1, f0 - p0, 0.0)
+    # visible panel width; a frame between two panels (a mullion or T-junction) counts both sides
+    sides = tuple(w for w in (max(f0 - p0, 0.0), max(p1 - f1, 0.0)) if w > 0)
+    # widths typed in by the user (or taken from a Flixo file) win over the measured ones
+    if project.frame.get("bf"):
+        bf = float(project.frame["bf"])
+    if project.frame.get("bp"):
+        sides = tuple(float(w) for w in project.frame["bp"] if float(w) > 0)
+    bp = sum(sides)
     lam = project.materials[pname].conductivity
     # surface resistances of the conditions on the panel's surfaces
     tol = 1e-6 * max(abs(v) for v in (px0, py0, px1, py1, 1.0)) + 1e-6
@@ -114,4 +125,4 @@ def frame_u_value(project, res) -> FrameResult | None:
     return FrameResult(phi=phi, delta_t=res.delta_t, u_panel=up, b_panel=bp, b_frame=bf, d_panel=d,
                        lambda_panel=lam, rsi=rsi, rse=rse, u_frame=uf, axis=axis,
                        panel_box=(px0, py0, px1, py1), frame_box=(fx0, fy0, fx1, fy1),
-                       frame_materials=frame, panel_material=pname)
+                       frame_materials=frame, panel_material=pname, panel_sides=sides)

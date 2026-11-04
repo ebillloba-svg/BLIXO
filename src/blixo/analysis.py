@@ -75,14 +75,42 @@ class Results:
         return float(v)
 
 
+def heat_flow_axis(project: Project) -> str:
+    """The drawing axis the heat flows along ("x" or "y"): from the warm to the cold surfaces.
+
+    Air cavities take their thickness d along this axis (EN ISO 10077-2)."""
+    temps = [project.boundary_conditions[a.bc].temperature for a in project.assignments
+             if a.bc in project.boundary_conditions
+             and project.boundary_conditions[a.bc].kind in ("robin", "temperature")]
+    if len(set(temps)) < 2:
+        return "x"
+    mid = (max(temps) + min(temps)) / 2
+    acc = {True: np.zeros(3), False: np.zeros(3)}
+    for a in project.assignments:
+        bc = project.boundary_conditions.get(a.bc)
+        if bc is None or bc.kind not in ("robin", "temperature"):
+            continue
+        p1, p2 = np.asarray(a.p1, float), np.asarray(a.p2, float)
+        w = float(np.hypot(*(p2 - p1)))
+        c = (p1 + p2) / 2
+        acc[bc.temperature > mid] += (c[0] * w, c[1] * w, w)
+    if acc[True][2] <= 0 or acc[False][2] <= 0:
+        return "x"
+    warm, cold = acc[True][:2] / acc[True][2], acc[False][:2] / acc[False][2]
+    dx, dy = abs(warm[0] - cold[0]), abs(warm[1] - cold[1])
+    return "y" if dy > dx else "x"
+
+
 def _region_conductivities(project: Project, polys) -> tuple:
     kx, ky, eq = [], [], {}
+    axis = heat_flow_axis(project)
     for idx, (r, p) in enumerate(zip(project.regions, polys)):
         m = project.materials[r.material]
         if m.kind == "cavity":
             x0, y0, x1, y1 = p.bounds
+            along, across = (x1 - x0, y1 - y0) if axis == "x" else (y1 - y0, x1 - x0)
             lam = cavity.equivalent_conductivity(
-                (x1 - x0) * 1e-3, (y1 - y0) * 1e-3, p.area * 1e-6,
+                along * 1e-3, across * 1e-3, p.area * 1e-6,
                 direction=m.cavity_direction, ventilation=m.cavity_ventilation,
                 eps1=m.emissivity, eps2=m.cavity_emissivity_2)
             kx.append(lam)

@@ -27,7 +27,7 @@ from .panels import (BoundariesTab, ComponentsTab, DocumentsTab, ImportDxfDialog
                      PropertiesPanel, PsiDialog, StyleTab, ToolboxPanel, UCalculator)
 from .report_sheet import ReportCanvas, default_object, encode_image_file
 from .results import ResultsView
-from .workflow_dialogs import CalculationDialog, FrameMaterialsDialog, InsertValueDialog, PrintDialog
+from .workflow_dialogs import CalculationDialog, FrameMaterialsDialog, InsertValueDialog, PrintDialog, UValueDialog
 
 FILE_FILTER = "Blixo project (*.blx *.bsx);;All files (*)"
 FIXED_SHEETS = ("Import", "Model", "Master-Report")
@@ -190,6 +190,7 @@ class MainWindow(QMainWindow):
         v.addWidget(self.stack, 1)
 
         self.sheet_tabs = QTabBar()
+        self.sheet_tabs.setProperty("sheetTabs", True)
         self.sheet_tabs.setShape(QTabBar.RoundedSouth)
         self.sheet_tabs.setExpanding(False)
         self.sheet_tabs.currentChanged.connect(self._on_sheet_changed)
@@ -229,7 +230,6 @@ class MainWindow(QMainWindow):
         self.lib_tabs.setTabPosition(QTabWidget.South)
         self.lib_tabs.setDocumentMode(True)
         self.lib_tabs.tabBar().setExpanding(False)
-        self.lib_tabs.setStyleSheet("QTabBar::tab { padding: 3px 6px; }")
         for w, name in ((self.layers_tab, "Layers"), (self.materials_tab, "Materials"),
                         (self.bc_tab_left, "Boundary"), (self.components_tab, "Components"),
                         (self.style_tab, "Style"), (self.documents_tab, "Documents")):
@@ -289,7 +289,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         act(m, "report", "Print…", self.print_document, "Ctrl+P", "report")
         act(m, "protocol", "Export calculation protocol (PDF)…", self.export_report)
-        act(m, "exportdxf", "Export DXF…", self.export_dxf)
+        act(m, "exportdxf", "Export DXF for Flixo or CAD…", self.export_dxf)
         act(m, "csv", "Export temperatures (CSV)…", self.export_csv)
         m.addSeparator()
         ex = m.addMenu("Examples")
@@ -334,7 +334,8 @@ class MainWindow(QMainWindow):
         act(m, "insertdxf", "DXF drawing into this project…", self.insert_dxf, None, "import")
         rm = m.addMenu("Report object")
         rtools = (("select", "Select, move, scale", "select"), ("result", "Result object", "report"),
-                  ("value", "Value (U, Φ, ψ, fRsi…)", "check"), ("frame_formula", "Frame U-value Uf", "calculate"),
+                  ("uvalue", "U-value…", "calculate"), ("heatflow", "Heat flow Φ", "check"),
+                  ("value", "Other value (ψ, L2D, fRsi…)", "check"), ("frame_formula", "Frame U-value Uf formula", "calculate"),
                   ("materials_table", "Materials table", "paint"), ("color_scale", "Temperature scale", "settings"),
                   ("results_table", "Results table", "document"), ("line", "Line", "measure"),
                   ("rect", "Rectangle", "rect"), ("ellipse", "Ellipse", "ellipse"), ("text", "Text", "new"),
@@ -577,7 +578,22 @@ class MainWindow(QMainWindow):
 
     def _insert_report_object(self, tool, x, y):
         d = default_object(tool, x, y)
-        if tool == "value":
+        if tool == "uvalue":
+            dlg = UValueDialog(self)
+            if dlg.exec() != QDialog.Accepted:
+                return
+            if self.project.regions:
+                fdlg = FrameMaterialsDialog(self.project, self)
+                if fdlg.exec() != QDialog.Accepted:
+                    return
+                self.project.frame = fdlg.frame()
+                self._report_context()
+            choice = dlg.choice()
+            d = default_object("frame_formula" if choice == "formula" else "value", x, y)
+            if choice != "formula":
+                d["kind"] = choice
+                d["bold"] = dlg.bold.isChecked()
+        elif tool == "value":
             dlg = InsertValueDialog(self)
             if dlg.exec() != QDialog.Accepted:
                 return
@@ -734,9 +750,7 @@ class MainWindow(QMainWindow):
         self._import_bar_closed = False
         if self.canvas.current_material not in project.materials:
             self.canvas.current_material = UNDEFINED if UNDEFINED in project.materials else next(iter(project.materials), None)
-        if self.canvas.current_bc not in project.boundary_conditions:
-            self.canvas.current_bc = next((n for n, b in project.boundary_conditions.items()
-                                           if b.kind != "adiabatic"), None)
+        self.canvas.default_side_bcs()
         self._refresh_panels()
         self.set_tool("select")
         self.canvas.zoom_fit()
@@ -863,8 +877,20 @@ class MainWindow(QMainWindow):
         if str(path).lower().endswith(".dxf"):
             self.dirty = False  # already confirmed above
             return self.import_dxf(path, template, units if units else "auto")
+        flixo = str(path).lower().endswith(".flx")
         try:
-            p = Project.load(path)
+            if flixo:
+                from ..flx_import import read_flx
+                from ..reports import copy_layout, ensure_pages
+                from ..templates import load_template
+                p = read_flx(path)
+                try:  # report pages and letterhead from the chosen template
+                    copy_layout(load_template(template or self.settings.value("template", DEFAULT_TEMPLATE)), p)
+                except Exception:  # noqa: BLE001
+                    pass
+                ensure_pages(p)
+            else:
+                p = Project.load(path)
         except Exception as e:  # noqa: BLE001
             QMessageBox.critical(self, "Blixo", f"Could not open the file:\n{e}")
             return
@@ -874,7 +900,13 @@ class MainWindow(QMainWindow):
             p.boundary_conditions.setdefault(k, v)
         self.settings.setValue("dir", str(Path(path).parent))
         self._add_recent(path)
-        self.set_project(p, path)
+        # a Flixo file is saved as a new Blixo project, never over the .flx
+        self.set_project(p, None if flixo else path)
+        if flixo:
+            self.dirty = True
+            self.statusBar().showMessage(f"Opened the Flixo model {Path(path).name}: {len(p.regions)} domains, "
+                                         f"{len(p.assignments)} boundary pieces. Results are calculated again "
+                                         f"in Blixo.", 10000)
         self.set_sheet("Model" if p.regions or not p.import_lines else "Import")
 
     def file_save(self):
@@ -1499,13 +1531,14 @@ def run(argv=None) -> int:
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setApplicationName("Blixo")
     app.setOrganizationName("Blixo")
-    app.setStyle("Fusion")
+    from .theme import apply_theme
+    apply_theme(app)
     icon_path = Path(__file__).resolve().parent.parent / "data" / "blixo.png"
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
     w = MainWindow()
     w.show()
-    args = [a for a in (argv or sys.argv)[1:] if a.lower().endswith((".blx", ".bsx", ".dxf"))]
+    args = [a for a in (argv or sys.argv)[1:] if a.lower().endswith((".blx", ".bsx", ".dxf", ".flx"))]
     if args:
         if args[0].lower().endswith(".dxf"):
             w.import_dxf(args[0])

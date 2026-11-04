@@ -5,7 +5,7 @@ import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox,
-                               QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QProgressBar, QPushButton,
+                               QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QProgressBar, QPushButton,
                                QRadioButton, QVBoxLayout)
 
 
@@ -128,6 +128,13 @@ class FrameMaterialsDialog(QDialog):
         if p in solids:
             self.panel.setCurrentText(p)
         form.addRow("Panel:", self.panel)
+        fr = project.frame or {}
+        self.bf = QLineEdit(f"{float(fr['bf']):g}" if fr.get("bf") else "")
+        self.bf.setPlaceholderText("measured from the frame materials")
+        self.bp = QLineEdit("; ".join(f"{float(b):g}" for b in fr.get("bp", [])) if fr.get("bp") else "")
+        self.bp.setPlaceholderText("measured; two panels: 195; 195")
+        form.addRow("Frame width bf (mm):", self.bf)
+        form.addRow("Panel width bp (mm):", self.bp)
         lay.addLayout(form)
         g = QGroupBox("Frame materials")
         gl = QVBoxLayout(g)
@@ -154,7 +161,23 @@ class FrameMaterialsDialog(QDialog):
     def frame(self):
         mats = [self.list.item(i).text() for i in range(self.list.count())
                 if self.list.item(i).checkState() == Qt.Checked]
-        return {"materials": mats, "panel": self.panel.currentText()}
+        out = {"materials": mats, "panel": self.panel.currentText()}
+        try:
+            bf = float(self.bf.text().replace(",", ".")) if self.bf.text().strip() else 0.0
+        except ValueError:
+            bf = 0.0
+        bp = []
+        for part in self.bp.text().replace(",", ".").split(";"):
+            try:
+                if part.strip():
+                    bp.append(float(part))
+            except ValueError:
+                pass
+        if bf > 0:
+            out["bf"] = bf
+        if bp:
+            out["bp"] = bp
+        return out
 
 
 class PrintDialog(QDialog):
@@ -210,3 +233,38 @@ class InsertValueDialog(QDialog):
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addRow(bb)
+
+
+class UValueDialog(QDialog):
+    """U-value tool: choose the value to calculate, then the frame materials."""
+
+    CHOICES = (("formula", "Frame U-value Uf with the formula (EN ISO 10077-2)"),
+               ("u_frame", "Frame U-value Uf, value only"),
+               ("u_panel", "Panel U-value Up, value only"))
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("U-value")
+        lay = QVBoxLayout(self)
+        g = QGroupBox("Value to calculate")
+        gl = QVBoxLayout(g)
+        self._buttons = {}
+        for key, text in self.CHOICES:
+            b = QRadioButton(text)
+            gl.addWidget(b)
+            self._buttons[key] = b
+        self._buttons["formula"].setChecked(True)
+        lay.addWidget(g)
+        hint = QLabel("Next you choose the frame materials and the panel. Uf = (Φ/ΔT − Up·bp)/bf.")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        self.bold = QCheckBox("Bold")
+        lay.addWidget(self.bold)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.button(QDialogButtonBox.Ok).setText("Next…")
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def choice(self):
+        return next(k for k, b in self._buttons.items() if b.isChecked())

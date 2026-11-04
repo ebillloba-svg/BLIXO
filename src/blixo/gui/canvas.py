@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QGraphicsScene, 
                                QHBoxLayout, QLabel, QWidget)
 
 from ..geometry import boundary_segments
+from .viewzoom import settle_scene_rect, wheel_factor, zoom_view
 
 SNAP_PX = 9
 HANDLE_PX = 6
@@ -94,8 +95,18 @@ class SheetCanvas(QGraphicsView):
     def set_zoom_percent(self, pct):
         s = max(pct, 1e-3) / 100 * 3.7795
         cur = abs(self.transform().m11())
-        self.scale(s / cur, s / cur)
+        zoom_view(self, s / cur, None, self.base_rect())
         self.viewChanged.emit()
+
+    def base_rect(self):
+        """The drawing with a margin of three times its size; the view can always scroll there."""
+        pts = self.content_points()
+        if len(pts) == 0:
+            return QRectF(-500, -500, 1000, 1000)
+        x0, y0 = pts.min(0)
+        x1, y1 = pts.max(0)
+        s = max(x1 - x0, y1 - y0, 20.0)
+        return QRectF(x0 - 3 * s, y0 - 3 * s, (x1 - x0) + 6 * s, (y1 - y0) + 6 * s)
 
     def grid_step(self):
         target = 14 * self.px()
@@ -126,11 +137,13 @@ class SheetCanvas(QGraphicsView):
             vw, vh = max(self.viewport().width(), 100), max(self.viewport().height(), 100)
             s = 0.88 * min(vw / w, vh / h)
             self.scale(s, -s)
+            settle_scene_rect(self, self.base_rect())
             self.centerOn((x0 + x1) / 2, (y0 + y1) / 2)
+        settle_scene_rect(self, self.base_rect())
         self.viewChanged.emit()
 
-    def zoom_by(self, f):
-        self.scale(f, f)
+    def zoom_by(self, f, pos=None):
+        zoom_view(self, f, pos, self.base_rect())
         self.viewChanged.emit()
 
     # -------------------------------------------------------------- events
@@ -143,7 +156,10 @@ class SheetCanvas(QGraphicsView):
         self.viewChanged.emit()
 
     def wheelEvent(self, ev):
-        self.zoom_by(1.2 if ev.angleDelta().y() > 0 else 1 / 1.2)
+        f = wheel_factor(ev)
+        if f != 1.0:
+            self.zoom_by(f, ev.position())
+        ev.accept()
 
     def _start_pan(self, ev):
         if ev.button() == Qt.MiddleButton or (ev.button() == Qt.LeftButton and ev.modifiers() & Qt.AltModifier):
@@ -157,6 +173,7 @@ class SheetCanvas(QGraphicsView):
             return False
         d = ev.position() - self._pan
         self._pan = ev.position()
+        settle_scene_rect(self, self.base_rect())
         self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - int(d.x()))
         self.verticalScrollBar().setValue(self.verticalScrollBar().value() - int(d.y()))
         return True
@@ -271,7 +288,9 @@ class ModelCanvas(SheetCanvas):
         self.snap_grid = True
         self.snap_objects = True
         self.current_material = None
-        self.current_bc = None
+        # boundary tool: the interior side first (start and end point), then the exterior side
+        self.bc_side = "Interior"
+        self.side_bc = {"Interior": None, "Exterior": None}
         self.current_tag = ""
         self.show_outlines = True
         self.import_mode = False  # the Import sheet: drawing on top, only select/fill/paint
@@ -294,7 +313,49 @@ class ModelCanvas(SheetCanvas):
         self.selected = []
         self._draft = []
         self._faces = None
+        self.bc_side = "Interior"
         super().set_project(project)
+        self.default_side_bcs()
+
+    # boundary conditions for the two sides
+    @property
+    def current_bc(self):
+        return self.side_bc.get(self.bc_side)
+
+    @current_bc.setter
+    def current_bc(self, name):
+        self.side_bc[self.bc_side] = name
+
+    def default_side_bcs(self):
+        """Keep valid interior and exterior conditions: by default the first of the Interior group
+        (surface conditions at 10 °C or warmer) and the first of the Exterior group."""
+        if not self.project:
+            return
+        bcs = self.project.boundary_conditions
+        live = [b for b in bcs.values() if b.kind != "adiabatic"]
+        warm = [b for b in live if b.kind == "robin" and b.temperature >= 10]
+        cold = [b for b in live if b.kind == "robin" and b.temperature < 10]
+        if self.side_bc.get("Interior") not in bcs:
+            pick = (warm or sorted(live, key=lambda b: -b.temperature) or [None])[0]
+            self.side_bc["Interior"] = pick.name if pick else None
+        if self.side_bc.get("Exterior") not in bcs:
+            pick = (cold or sorted(live, key=lambda b: b.temperature) or [None])[0]
+            self.side_bc["Exterior"] = pick.name if pick else None
+
+    def set_bc_side(self, side):
+        self.bc_side = side
+        self._bstart = None
+        self._bflip = False
+        self.message.emit(self._boundary_hint())
+        if self.current_bc:
+            self.bcChosen.emit(self.current_bc)
+        self.refresh()
+
+    def _boundary_hint(self):
+        step = "end point" if self._bstart is not None else "start point"
+        return (f"Boundary Condition – {self.bc_side.lower()} side ({self.current_bc}): click the {step} on the "
+                f"border. Inner side first, then the outer side. Right-click takes the other way round, Tab "
+                f"switches side, Esc cancels.")
 
     def invalidate_faces(self):
         self._faces = None
@@ -307,6 +368,9 @@ class ModelCanvas(SheetCanvas):
         self._hover_seg = None
         self._bstart = self._bhover = None
         self._bflip = False
+        if tool == "boundary":
+            self.bc_side = "Interior"
+            self.default_side_bcs()
         self.box.hide()
         self.viewport().setCursor(Qt.ArrowCursor if tool == "select" else Qt.CrossCursor)
         hints = {
@@ -320,10 +384,8 @@ class ModelCanvas(SheetCanvas):
             "fill": "Click inside a closed area of the imported drawing to fill it with the current material.",
             "paint": "Assign Properties: click domains to give them the current material (choose it in the "
                      "Materials list or in the box next to the cursor).",
-            "boundary": "Boundary Condition: click a start point on the outer border, then an end point. "
-                        "Right-click switches to the other way round the border, Esc cancels.",
         }
-        self.message.emit(hints.get(tool, ""))
+        self.message.emit(self._boundary_hint() if tool == "boundary" else hints.get(tool, ""))
         self.refresh()
 
     def refresh(self):
@@ -446,12 +508,20 @@ class ModelCanvas(SheetCanvas):
                 self.changed.emit("Move" if self._drag["kind"] == "move" else "Edit corner")
             self._drag = None
 
+    def focusNextPrevChild(self, nxt):
+        if self.tool == "boundary":
+            return False  # Tab switches between the interior and exterior side
+        return super().focusNextPrevChild(nxt)
+
     def keyPressEvent(self, ev):
         k = ev.key()
         if k == Qt.Key_Escape:
             self._draft = []
             self._drag = None
             self._bstart = None
+            self.refresh()
+        elif k == Qt.Key_Tab and self.tool == "boundary":
+            self.set_bc_side("Exterior" if self.bc_side == "Interior" else "Interior")
         elif k in (Qt.Key_Return, Qt.Key_Enter) and self.tool == "polygon":
             self.finish_polygon()
         elif k in (Qt.Key_Delete, Qt.Key_Backspace) and self.tool == "select":
@@ -721,7 +791,7 @@ class ModelCanvas(SheetCanvas):
         if self._bstart is None:
             self._bstart = hit
             self._bflip = False
-            self.message.emit("Now click the end point on the border.")
+            self.message.emit(self._boundary_hint())
             return
         if hit[0] != self._bstart[0]:
             self.message.emit("The end point must be on the same outline as the start point.")
@@ -732,7 +802,9 @@ class ModelCanvas(SheetCanvas):
         self._bstart = None
         if pieces:
             self.assign_path(pieces, self.current_bc)
-            self.message.emit(f"{self.current_bc} assigned. Click the next start point.")
+            done = f"{self.current_bc} assigned to the {self.bc_side.lower()} side. "
+            self.set_bc_side("Exterior" if self.bc_side == "Interior" else "Interior")
+            self.message.emit(done + self._boundary_hint())
 
     # box next to the cursor
     def _update_box(self, pos):
@@ -742,8 +814,8 @@ class ModelCanvas(SheetCanvas):
             self.box.follow(pos)
         elif self.tool == "boundary" and self.project:
             bcs = list(self.project.boundary_conditions)
-            self.box.set_items("Endpoint (border)" if self._bstart is not None else "Startpoint (border)",
-                               bcs, self.current_bc)
+            step = "end point" if self._bstart is not None else "start point"
+            self.box.set_items(f"{self.bc_side}: {step}", bcs, self.current_bc)
             self.box.follow(pos)
         else:
             self.box.hide()
@@ -805,7 +877,8 @@ class ModelCanvas(SheetCanvas):
             if self.tool == "boundary":
                 end = self._bhover
                 if self._bstart is not None and end is not None:
-                    pen = QPen(QColor("#ff9d00"), 6)
+                    side = self.project.boundary_conditions.get(self.current_bc)
+                    pen = QPen(QColor(side.color if side else "#ff9d00"), 6)
                     pen.setCosmetic(True)
                     painter.setPen(pen)
                     for a, b in self.border_path(self._bstart, end, self._bflip):

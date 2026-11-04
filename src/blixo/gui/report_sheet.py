@@ -17,6 +17,7 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetricsF, QImage, QLinear
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsObject, QGraphicsScene, QGraphicsView
 
 from .. import __version__
+from .viewzoom import wheel_factor, zoom_view
 from ..reports import PAGE_H, PAGE_W, VALUE_KINDS, item as new_item, result_item
 
 PT = 0.3528  # mm per typographic point
@@ -211,13 +212,14 @@ def _frame_dimensions(ax, ctx):
         dim((px0, top), (px1, top), f"{fr.d_panel:.2f}", False)
         right = max(px1, fx1) + off
         if py1 > fy1:
-            dim((right, fy1), (right, py1), f"{fr.b_panel:.2f}", True)
-        else:
-            dim((right, py0), (right, fy0), f"{fr.b_panel:.2f}", True)
+            dim((right, fy1), (right, py1), f"{py1 - fy1:.2f}", True)
+        if py0 < fy0:
+            dim((right, py0), (right, fy0), f"{fy0 - py0:.2f}", True)
         dim((right, fy0), (right, fy1), f"{fr.b_frame:.2f}", True)
         ax.plot([fx1, right + off * 0.3], [fy0, fy0], **kw)
         ax.plot([fx1, right + off * 0.3], [fy1, fy1], **kw)
-        ax.plot([px1, right + off * 0.3], [py1 if py1 > fy1 else py0] * 2, **kw)
+        for yy in ([py1] if py1 > fy1 else []) + ([py0] if py0 < fy0 else []):
+            ax.plot([px1, right + off * 0.3], [yy, yy], **kw)
     else:
         right = max(px1, fx1) + off
         ax.plot([px1, right + off * 0.3], [py0, py0], **kw)
@@ -225,9 +227,9 @@ def _frame_dimensions(ax, ctx):
         dim((right, py0), (right, py1), f"{fr.d_panel:.2f}", True)
         top = max(py1, fy1) + off
         if px1 > fx1:
-            dim((fx1, top), (px1, top), f"{fr.b_panel:.2f}", False)
-        else:
-            dim((px0, top), (fx0, top), f"{fr.b_panel:.2f}", False)
+            dim((fx1, top), (px1, top), f"{px1 - fx1:.2f}", False)
+        if px0 < fx0:
+            dim((px0, top), (fx0, top), f"{fx0 - px0:.2f}", False)
         dim((fx0, top), (fx1, top), f"{fr.b_frame:.2f}", False)
         ax.plot([fx0, fx0], [fy1, top + off * 0.3], **kw)
         ax.plot([fx1, fx1], [fy1, top + off * 0.3], **kw)
@@ -399,7 +401,8 @@ def _paint_frame_formula(painter, rect, ctx):
     x = _plain(painter, x, cy, "Uf =", size, True)
     x = _fraction(painter, x, cy, "Φ/ΔT − Up·bp", "bf", size)
     x = _plain(painter, x, cy, "=", size)
-    x = _fraction(painter, x, cy, f"{fr.phi:.3f}/{fr.delta_t:.1f} − {fr.u_panel:.3f}·{fr.b_panel / 1000:.3f}",
+    panels = " − ".join(f"{fr.u_panel:.3f}·{b / 1000:.3f}" for b in (fr.panel_sides or (fr.b_panel,)))
+    x = _fraction(painter, x, cy, f"{fr.phi:.3f}/{fr.delta_t:.1f} − {panels}",
                   f"{fr.b_frame / 1000:.4f}", size)
     _plain(painter, x, cy, f"= {fr.u_frame:.3f} W/(m²·K)", size, True)
 
@@ -640,18 +643,20 @@ class ReportCanvas(QGraphicsView):
         self.viewport().update()
 
     def fit_page(self):
+        self.setSceneRect(QRectF(-20, -20, PAGE_W + 40, PAGE_H + 40))
         self.fitInView(QRectF(-6, -6, PAGE_W + 12, PAGE_H + 12), Qt.KeepAspectRatio)
 
-    def zoom_by(self, f):
-        self.scale(f, f)
+    def zoom_by(self, f, pos=None):
+        zoom_view(self, f, pos, QRectF(-20, -20, PAGE_W + 40, PAGE_H + 40))
 
     def zoom_percent(self):
         return abs(self.transform().m11()) / 3.7795 * 100
 
     def wheelEvent(self, ev):
-        if ev.modifiers() & Qt.ControlModifier or True:
-            self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
-            self.zoom_by(1.15 if ev.angleDelta().y() > 0 else 1 / 1.15)
+        f = wheel_factor(ev)
+        if f != 1.0:
+            self.zoom_by(f, ev.position())
+        ev.accept()
 
     def showEvent(self, ev):
         super().showEvent(ev)
@@ -716,8 +721,10 @@ def default_object(tool, x, y):
         return result_item(x, y, 120, 100, materials=True)
     if tool == "text":
         return new_item("text", x, y, 80, 8, text="Text", size=9)
-    if tool == "value":
+    if tool in ("value", "uvalue"):
         return new_item("value", x, y, 70, 7, kind="u_frame")
+    if tool == "heatflow":
+        return new_item("value", x, y, 70, 7, kind="phi")
     if tool == "line":
         return new_item("line", x, y, 40, 0, color="#222", width=0.3)
     if tool in ("rect", "ellipse"):

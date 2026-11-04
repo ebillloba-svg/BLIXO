@@ -52,17 +52,27 @@ def test_assign_properties_and_border_path(app, tmp_path):
     assert sorted(r.material for r in p.regions) == ["Aluminium alloy", "Panel", "Unventilated air cavity"]
     w.set_tool("boundary")
     assert w.lib_tabs.currentWidget() is w.bc_tab_left and w.bc_dock.isHidden()
+    # the inner side first: start point, end point
+    assert w.canvas.bc_side == "Interior"
+    _mouse(w.canvas, 35.52, 240, "move")
+    assert w.canvas.box.label.text() == "Interior: start point"
     w._on_bc_pick("Interior, horizontal flow (Rsi 0.13)")
     _mouse(w.canvas, 35.52, 240)
     _mouse(w.canvas, 150, 0, "move")
-    assert w.canvas.box.label.text() == "Endpoint (border)"
+    assert w.canvas.box.label.text() == "Interior: end point"
     _mouse(w.canvas, 150, 0)
     segs = [(a.p1, a.p2) for a in p.assignments]
     assert len(segs) == 3 and segs[0] == ([35.52, 240.0], [35.52, 50.0]) and segs[-1][1] == [150.0, 0.0]
+    assert all(a.bc.startswith("Interior") for a in p.assignments)
+    # then the outer side, with its own condition (the coldest one by default)
+    assert w.canvas.bc_side == "Exterior" and w.canvas.current_bc == "Exterior (Rse 0.04)"
+    _mouse(w.canvas, 35.52, 100, "move")
+    assert w.canvas.box.label.text() == "Exterior: start point"
     # a start point in the middle of an edge splits it; the new condition replaces the old part
-    w._on_bc_pick("Exterior (Rse 0.04)")
     _mouse(w.canvas, 35.52, 100)
     _mouse(w.canvas, 35.52, 50)
+    assert w.canvas.bc_side == "Interior"
+    assert w.canvas.side_bc["Interior"] == "Interior, horizontal flow (Rsi 0.13)"
     interior = [a for a in p.assignments if a.bc.startswith("Interior")]
     exterior = [a for a in p.assignments if a.bc.startswith("Exterior")]
     assert len(exterior) == 1 and exterior[0].p1 == pytest.approx([35.52, 100.0])
@@ -95,7 +105,7 @@ def test_frame_u_value_formula():
     assert fr.u_frame == pytest.approx(4.249, abs=2e-3)
 
 
-def test_calculate_reports_and_print(app, tmp_path):
+def test_calculate_reports_and_print(app, tmp_path, monkeypatch):
     from PySide6.QtCore import QEventLoop, QTimer
 
     from blixo.gui.app import MainWindow
@@ -103,12 +113,12 @@ def test_calculate_reports_and_print(app, tmp_path):
     w = MainWindow()
     _build(w, tmp_path)
     w.set_tool("boundary")
-    w._on_bc_pick("Exterior (Rse 0.04)")
-    _mouse(w.canvas, 0, 240)
-    _mouse(w.canvas, 0, 0)
     w._on_bc_pick("Interior, horizontal flow (Rsi 0.13)")
     _mouse(w.canvas, 35.52, 240)
     _mouse(w.canvas, 150, 0)
+    w._on_bc_pick("Exterior (Rse 0.04)")
+    _mouse(w.canvas, 0, 240)
+    _mouse(w.canvas, 0, 0)
     w.calculate()
     assert w.calc_dialog.isVisible()
     # wait for the calculation thread (polling, so a fast finish is not missed)
@@ -148,6 +158,19 @@ def test_calculate_reports_and_print(app, tmp_path):
     from PySide6.QtCore import Qt
     layers.child(1).setCheckState(1, Qt.Checked)  # temperature field on
     assert res_obj.d["layers"]["temperature"] is True
+    # the U-value tool: choose the value, then the frame materials, then it is placed on the page
+    from PySide6.QtWidgets import QDialog
+
+    from blixo.gui import workflow_dialogs as wd
+    monkeypatch.setattr(wd.UValueDialog, "exec", lambda self: (self._buttons["u_frame"].setChecked(True),
+                                                                QDialog.Accepted)[1])
+    monkeypatch.setattr(wd.FrameMaterialsDialog, "exec", lambda self: QDialog.Accepted)
+    n = len(w.project.reports[2]["items"])
+    w.set_report_tool("uvalue")
+    w._insert_report_object("uvalue", 30, 270)
+    new = w.project.reports[2]["items"][n:]
+    assert len(new) == 1 and new[0]["type"] == "value" and new[0]["kind"] == "u_frame"
+    assert w.project.frame["panel"] == "Panel" and "Aluminium alloy" in w.project.frame["materials"]
     # a logo on the master page is shared by every page and saved in templates
     w.set_sheet("Master-Report")
     rc.add_item({"type": "text", "x": 150, "y": 30, "w": 40, "h": 8, "text": "Office logo"})

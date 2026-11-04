@@ -45,3 +45,47 @@ def test_parse_materials_and_boundaries():
     ext = lib.boundary_conditions["Exterior, frame"]
     assert abs(ext.temperature) < 1e-9 and abs(ext.resistance - 0.04) < 1e-9 and ext.color == "#0000ff"
     assert abs(lib.boundary_conditions["Interior, frame"].resistance - 0.13) < 1e-9
+
+
+def _bitmap_record(x, y, w, h, width=4, height=2):
+    """A picture as Flixo stores it: box in metres (y from the page bottom), sizes, zlib-packed DIB."""
+    import zlib
+    px = b"".join(bytes([255, 0, 0, 255]) for _ in range(width * height))  # BGRA blue
+    dib = struct.pack("<IiiHHIIiiII", 40, width, height, 1, 32, 0, len(px), 0, 0, 0, 0) + px
+    packed = zlib.compress(dib)
+    return b"CBitmapGObj" + b"\x00" * 9 + struct.pack("<4d", x, y, w, h) + \
+        struct.pack("<II", len(dib), len(packed)) + packed + b"\x00" * 8
+
+
+def test_template_pictures_become_master_images():
+    import base64
+
+    from blixo.flt_import import fit_reports_below, master_with_images, read_images
+    from blixo.reports import default_reports
+    data = b"\x00" * 50 + _bitmap_record(0.005, 0.250, 0.200, 0.040) + _bitmap_record(0.0, 0.0, 0.2, 0.25)
+    imgs = read_images(data)
+    assert len(imgs) == 2
+    logo = imgs[0]
+    assert (round(logo.x, 3), round(logo.y, 3), round(logo.w, 3), round(logo.h, 3)) == (5, 7, 200, 40)
+    assert logo.png.startswith(b"\x89PNG")
+    master, start = master_with_images(imgs)
+    pics = [i for i in master["items"] if i["type"] == "image"]
+    assert len(pics) == 2 and master["items"][:2] == pics  # under the other objects
+    assert base64.b64decode(pics[0]["data"]) == logo.png
+    # the default header moves below the letterhead, and so does the report content
+    header = next(i for i in master["items"] if i.get("text") == "{project}")
+    assert header["y"] >= 47
+    reports = fit_reports_below(default_reports(), start)
+    assert min(i["y"] for p in reports for i in p["items"]) >= start
+    assert max(i["y"] + i["h"] for p in reports for i in p["items"]) <= 280.5
+
+
+def test_dib_colours():
+    from blixo.flt_import import _dib_to_png
+    import zlib
+    px = bytes([10, 20, 30, 0]) * 2  # no alpha used: opaque
+    dib = struct.pack("<IiiHHIIiiII", 40, 2, 1, 1, 32, 0, len(px), 0, 0, 0, 0) + px
+    png = _dib_to_png(dib)
+    idat = png[png.index(b"IDAT") + 4:]
+    raw = zlib.decompressobj().decompress(idat)
+    assert raw[1:5] == bytes([30, 20, 10, 255])

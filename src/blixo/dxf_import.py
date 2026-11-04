@@ -217,16 +217,41 @@ def import_into(project, path, material, scale=1.0, layer_materials=None):
     return faces_to_regions(project, find_faces(lines), material)
 
 
+def dxf_layer_name(name: str) -> str:
+    """A material or condition name as a DXF layer name (only the characters DXF forbids are replaced)."""
+    out = "".join("_" if ch in '<>/\\":;?*|=`' else ch for ch in name).strip()
+    return out[:255] or "0"
+
+
 def export_dxf(project, path):
-    """Write region outlines to DXF, one layer per material."""
-    doc = ezdxf.new()
+    """Write the model as a DXF drawing for Flixo or CAD, in millimetres.
+
+    Every material gets its own layer, named like the material and drawn in its colour, so a
+    layer table (Flixo's or Blixo's) can give the areas their materials again. Boundary
+    conditions go on layers named "BC <condition>" as lines."""
+    doc = ezdxf.new("R2010")
     doc.header["$INSUNITS"] = 4
+    doc.header["$MEASUREMENT"] = 1
     msp = doc.modelspace()
+
+    def layer(name, color):
+        if name not in doc.layers:
+            lay = doc.layers.add(name)
+            try:
+                c = color.lstrip("#")
+                lay.rgb = (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16))
+            except (ValueError, AttributeError, IndexError):
+                pass
+        return name
+
     for r in project.regions:
-        layer = "".join(ch if ch.isalnum() else "_" for ch in r.material)[:200]
-        if layer not in doc.layers:
-            doc.layers.add(layer)
-        msp.add_lwpolyline(r.points, close=True, dxfattribs={"layer": layer})
+        m = project.materials.get(r.material)
+        name = layer(dxf_layer_name(r.material), m.color if m else "#808080")
+        msp.add_lwpolyline(r.points, close=True, dxfattribs={"layer": name})
         for h in r.holes:
-            msp.add_lwpolyline(h, close=True, dxfattribs={"layer": layer})
+            msp.add_lwpolyline(h, close=True, dxfattribs={"layer": name})
+    for a in project.assignments:
+        bc = project.boundary_conditions.get(a.bc)
+        name = layer(dxf_layer_name(f"BC {a.bc}"), bc.color if bc else "#d04040")
+        msp.add_line(tuple(a.p1), tuple(a.p2), dxfattribs={"layer": name})
     doc.saveas(path)
