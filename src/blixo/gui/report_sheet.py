@@ -35,6 +35,7 @@ class ReportContext:
         self.pages = pages
         self._frame = None
         self._frame_done = False
+        self._uvalues = {}
 
     @property
     def frame(self):
@@ -49,6 +50,21 @@ class ReportContext:
                 except Exception:  # noqa: BLE001
                     self._frame = None
         return self._frame
+
+    def u_value(self, spec=None):
+        """The U-value of a report object's own calculation settings (None: the project's)."""
+        if spec is None:
+            return self.frame
+        if self.res is None:
+            return None
+        key = json.dumps(spec, sort_keys=True, default=str)
+        if key not in self._uvalues:
+            from ..frame import frame_u_value
+            try:
+                self._uvalues[key] = frame_u_value(self.calc_project, self.res, spec)
+            except Exception:  # noqa: BLE001
+                self._uvalues[key] = None
+        return self._uvalues[key]
 
 
 # ------------------------------------------------------------------ painting helpers
@@ -188,7 +204,7 @@ SCALE_CMAP = "jet"
 
 def _frame_dimensions(ax, ctx):
     fr = ctx.frame
-    if fr is None:
+    if fr is None or fr.error or fr.kind in ("u1", "up"):
         return
     px0, py0, px1, py1 = fr.panel_box
     fx0, fy0, fx1, fy1 = fr.frame_box
@@ -322,8 +338,9 @@ def _results_rows(ctx):
         return [("Results", "calculate the model (F5)")]
     rows = key_figures(ctx.calc_project, ctx.res)
     fr = ctx.frame
-    if fr is not None:
-        rows.insert(4, ("Frame U-value Uf (EN ISO 10077-2)", f"{fr.u_frame:.3f} W/(m²·K)"))
+    if fr is not None and not fr.error:
+        from ..frame import U_TYPES
+        rows.insert(4, (U_TYPES[fr.kind][1], f"{fr.value:.3f} W/(m²·K)"))
     return rows
 
 
@@ -343,16 +360,22 @@ def _paint_results_table(painter, rect, ctx):
         y += rh
 
 
-def value_text(kind, ctx):
-    res, fr = ctx.res, ctx.frame
+def value_text(kind, ctx, spec=None):
+    res, fr = ctx.res, ctx.u_value(spec)
     if res is None:
         return f"{VALUE_KINDS.get(kind, kind)}: –"
     if kind == "phi":
         return f"Φ = {res.heat_in:.3f} W/m"
     if kind == "u_panel":
-        return f"Up = {fr.u_panel:.3f} W/(m²·K)" if fr else "Up: set the frame materials"
+        if fr is None or fr.u_panel != fr.u_panel:
+            return "Up: set the frame materials"
+        return f"Up = {fr.u_panel:.3f} W/(m²·K)"
     if kind == "u_frame":
-        return f"Uf = {fr.u_frame:.3f} W/(m²·K)" if fr else "Uf: set the frame materials"
+        if fr is None:
+            return "Uf: set the frame materials"
+        if fr.error:
+            return f"{fr.symbol}: not possible to calculate – {fr.error}"
+        return f"{fr.symbol} = {fr.value:.3f} W/(m²·K)"
     if kind == "l2d":
         return f"L2D = {res.l2d:.4f} W/(m·K)"
     if kind == "psi":
@@ -388,8 +411,8 @@ def _plain(painter, x, cy, text, size, bold=False):
     return x + w
 
 
-def _paint_frame_formula(painter, rect, ctx):
-    fr = ctx.frame
+def _paint_frame_formula(painter, rect, ctx, spec=None):
+    fr = ctx.u_value(spec)
     size = 8.5
     cy = rect.y() + rect.height() / 2
     if fr is None:
@@ -397,8 +420,25 @@ def _paint_frame_formula(painter, rect, ctx):
                "(Results > Frame materials).")
         _text(painter, rect, msg, 7.5, color="#444")
         return
+    sym = fr.symbol
+    if fr.error:
+        _text(painter, rect, f"{sym}: it is not possible to calculate this value. {fr.error}", 7.5, color="#b00020")
+        return
     x = rect.x()
-    x = _plain(painter, x, cy, "Uf =", size, True)
+    x = _plain(painter, x, cy, f"{sym} =", size, True)
+    if fr.kind == "up":
+        x = _fraction(painter, x, cy, "1", "Rsi + d/λ + Rse", size)
+        x = _plain(painter, x, cy, "=", size)
+        x = _fraction(painter, x, cy, "1", f"{fr.rsi:.2f} + {fr.d_panel / 1000:.4f}/{fr.lambda_panel:.3f} + "
+                                         f"{fr.rse:.2f}", size)
+        _plain(painter, x, cy, f"= {fr.u_panel:.3f} W/(m²·K)", size, True)
+        return
+    if fr.kind == "u1":
+        x = _fraction(painter, x, cy, "Φ", "ΔT · b", size)
+        x = _plain(painter, x, cy, "=", size)
+        x = _fraction(painter, x, cy, f"{fr.phi:.3f}", f"{fr.delta_t:.1f} · {fr.b_frame / 1000:.4f}", size)
+        _plain(painter, x, cy, f"= {fr.u_frame:.3f} W/(m²·K)", size, True)
+        return
     x = _fraction(painter, x, cy, "Φ/ΔT − Up·bp", "bf", size)
     x = _plain(painter, x, cy, "=", size)
     panels = " − ".join(f"{fr.u_panel:.3f}·{b / 1000:.3f}" for b in (fr.panel_sides or (fr.b_panel,)))
@@ -417,7 +457,8 @@ def paint_item(painter, d, ctx, dpi=150):
         _text(painter, rect, _fill_placeholders(d.get("text", ""), ctx), d.get("size", 9), d.get("bold", False),
               al | Qt.AlignVCenter, d.get("color", "#111"))
     elif t == "value":
-        _text(painter, rect, value_text(d.get("kind", "phi"), ctx), d.get("size", 8.5), d.get("bold", False))
+        _text(painter, rect, value_text(d.get("kind", "phi"), ctx, d.get("calc")), d.get("size", 8.5),
+              d.get("bold", False))
     elif t in ("line", "dimension"):
         pen = QPen(QColor(d.get("color", "#222")), float(d.get("width", 0.3)))
         painter.setPen(pen)
@@ -446,7 +487,7 @@ def paint_item(painter, d, ctx, dpi=150):
     elif t == "results_table":
         _paint_results_table(painter, rect, ctx)
     elif t == "frame_formula":
-        _paint_frame_formula(painter, rect, ctx)
+        _paint_frame_formula(painter, rect, ctx, d.get("calc"))
 
 
 _IMAGES = {}
@@ -708,9 +749,20 @@ class ReportCanvas(QGraphicsView):
             return
         super().mousePressEvent(ev)
 
+    def mouseDoubleClickEvent(self, ev):
+        if ev.button() == Qt.MiddleButton:
+            self.fit_page()  # double-click the wheel: the whole page
+            return
+        super().mouseDoubleClickEvent(ev)
+
     def keyPressEvent(self, ev):
         if ev.key() in (Qt.Key_Delete, Qt.Key_Backspace):
             self.delete_selected()
+            return
+        if ev.key() == Qt.Key_Escape:
+            self.scene().clearSelection()
+            if self.tool != "select":
+                self.set_tool("select")
             return
         super().keyPressEvent(ev)
 

@@ -38,6 +38,36 @@ class FrameResult:
     frame_materials: list
     panel_material: str
     panel_sides: tuple = ()  # visible panel width on each side of the frame, mm
+    kind: str = "uf"  # one of U_TYPES
+    error: str = ""  # why the value cannot be calculated from these inputs ("" = fine)
+    u_panel_entered: bool = False
+
+    @property
+    def symbol(self) -> str:
+        return U_TYPES.get(self.kind, U_TYPES["uf"])[0]
+
+    @property
+    def value(self) -> float:
+        """The figure the chosen U-value type asks for."""
+        return self.u_panel if self.kind == "up" else self.u_frame
+
+    @property
+    def ok(self) -> bool:
+        return not self.error
+
+
+# the U-values the U-value tool can calculate: key -> (symbol, description)
+U_TYPES = {
+    "uf": ("Uf", "Uf – frame (EN ISO 10077-2)"),
+    "um": ("Um", "Um – mullion (EN ISO 12631)"),
+    "ut": ("Ut", "Ut – transom (EN ISO 12631)"),
+    "utj": ("Utj", "Utj – transom/mullion joint, 2 constructions (EN ISO 12631)"),
+    "u1": ("U", "U – one construction, U = Φ / (ΔT · b)"),
+    "up": ("Up", "Up – panel, one-dimensional"),
+}
+# where the panel sits next to the frame; "auto" counts every side that has panel
+SUBKINDS = {"auto": "Automatic (every side with panel)", "low": "Panel left / below the frame",
+            "high": "Panel right / above the frame"}
 
 
 def frame_materials(project) -> list:
@@ -79,19 +109,72 @@ def _touches(a, box, tol):
     return all(x0 - tol <= p[0] <= x1 + tol and y0 - tol <= p[1] <= y1 + tol for p in (a.p1, a.p2))
 
 
-def frame_u_value(project, res) -> FrameResult | None:
-    """Uf from a calculated model, or None when there is no frame or no panel."""
-    if res is None or not res.delta_t:
+def frame_u_value(project, res, spec: dict | None = None) -> FrameResult | None:
+    """The U-value chosen in spec (default: project.frame) from a calculated model.
+
+    Returns None when there are no results or nothing to work with. When the inputs do not fit
+    the model, the result carries a message in .error and its figures must not be used."""
+    if res is None:
         return None
+    spec = dict(project.frame if spec is None else spec)
+    kind = spec.get("type") or "uf"
+    if kind not in U_TYPES:
+        kind = "uf"
+    saved = project.frame
+    project.frame = spec
+    try:
+        fr = _calc(project, res, spec, kind)
+    finally:
+        project.frame = saved
+    return fr
+
+
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def _calc(project, res, spec, kind) -> FrameResult | None:
+    sym = U_TYPES[kind][0]
     frame = frame_materials(project)
     pname = panel_material(project, frame)
-    if not frame or not pname:
+    errors = []
+    if not res.delta_t:
+        errors.append("ΔT is zero: give the interior and exterior sides different temperatures.")
+    chosen = [m for m in spec.get("materials", []) if m in project.materials]
+    if spec.get("materials") and not chosen:
+        errors.append("None of the ticked frame materials is used in the model.")
+    if kind != "u1" and not pname:
+        return None if not frame else _bad(res, kind, frame, "", "Choose the panel material.")
+    if kind != "u1" and pname in frame:
+        errors.append(f"The panel material “{pname}” is also ticked as a frame material.")
+    if not frame and kind != "up":
         return None
-    fu, pu = _union(project, set(frame)), _union(project, {pname})
-    if fu is None or pu is None or fu.is_empty or pu.is_empty:
-        return None
+    fu = _union(project, set(frame)) if frame else None
+    if kind == "u1":
+        allu = _union(project, {r.material for r in project.regions})
+        from .analysis import heat_flow_axis
+        flow = heat_flow_axis(project)
+        x0, y0, x1, y1 = allu.bounds
+        width = (x1 - x0) if flow == "y" else (y1 - y0)
+        b = _num(spec.get("bf")) or width
+        if b <= 0:
+            errors.append("The width b must be greater than zero.")
+        u = res.heat_in / res.delta_t / (b / 1000.0) if (res.delta_t and b > 0) else float("nan")
+        return FrameResult(phi=res.heat_in, delta_t=res.delta_t, u_panel=float("nan"), b_panel=0.0, b_frame=b,
+                           d_panel=0.0, lambda_panel=0.0, rsi=DEFAULT_RSI, rse=DEFAULT_RSE, u_frame=u,
+                           axis="x" if flow == "y" else "y", panel_box=(x0, y0, x1, y1), frame_box=(x0, y0, x1, y1),
+                           frame_materials=frame, panel_material=pname or "", kind=kind, error=" ".join(errors))
+    pu = _union(project, {pname})
+    if pu is None or pu.is_empty:
+        return _bad(res, kind, frame, pname, f"The panel material “{pname}” is not used in the model.")
     px0, py0, px1, py1 = pu.bounds
-    fx0, fy0, fx1, fy1 = fu.bounds
+    if fu is None or fu.is_empty:
+        fx0, fy0, fx1, fy1 = px0, py0, px0, py0
+    else:
+        fx0, fy0, fx1, fy1 = fu.bounds
     # the thickness comes from one panel: two panels (a sliding door's interlock) can sit at different depths
     big = max(getattr(pu, "geoms", [pu]), key=lambda g: g.area)
     bx0, by0, bx1, by1 = big.bounds
@@ -101,14 +184,44 @@ def frame_u_value(project, res) -> FrameResult | None:
     else:
         d, p0, p1, f0, f1 = by1 - by0, px0, px1, fx0, fx1
     bf = f1 - f0
-    # visible panel width; a frame between two panels (a mullion or T-junction) counts both sides
-    sides = tuple(w for w in (max(f0 - p0, 0.0), max(p1 - f1, 0.0)) if w > 0)
+    low, high = max(f0 - p0, 0.0), max(p1 - f1, 0.0)
+    sub = spec.get("subkind") or "auto"
+    side_name = {"low": "left of / below", "high": "right of / above"}
+    if sub == "low":
+        sides = (low,) if low > 0 else ()
+    elif sub == "high":
+        sides = (high,) if high > 0 else ()
+    else:
+        sides = tuple(w for w in (low, high) if w > 0)
+    if not sides and kind != "up":
+        if sub in side_name:
+            errors.append(f"There is no panel {side_name[sub]} the frame. Choose the other side.")
+        else:
+            errors.append("The panel does not stick out beside the frame materials, so bp is zero.")
+    if kind == "utj" and sub == "auto" and len(sides) > 1:
+        errors.append("Utj uses two constructions: choose on which side of the frame the panel is.")
     # widths typed in by the user (or taken from a Flixo file) win over the measured ones
-    if project.frame.get("bf"):
-        bf = float(project.frame["bf"])
-    if project.frame.get("bp"):
-        sides = tuple(float(w) for w in project.frame["bp"] if float(w) > 0)
+    typed_bf = _num(spec.get("bf"))
+    if spec.get("bf") not in (None, "", 0) and (typed_bf is None or typed_bf <= 0):
+        errors.append("The frame width bf must be a number greater than zero.")
+    elif typed_bf:
+        bf = typed_bf
+    if spec.get("bp"):
+        typed = [_num(w) for w in spec["bp"]]
+        if any(w is None or w <= 0 for w in typed):
+            errors.append("Each panel width bp must be a number greater than zero.")
+        else:
+            measured = sum(sides) if sides else max(low, high)
+            if sum(typed) > (p1 - p0) + 1e-6:
+                errors.append(f"The panel width bp ({sum(typed):g} mm) is longer than the panel in the model "
+                              f"({p1 - p0:.1f} mm).")
+            elif measured and sum(typed) > measured + 0.5:
+                errors.append(f"The panel width bp ({sum(typed):g} mm) is longer than the visible panel beside the "
+                              f"frame ({measured:.1f} mm).")
+            sides = tuple(typed)
     bp = sum(sides)
+    if kind != "up" and bf <= 0:
+        errors.append("The frame materials have no width beside the panel: check the ticked frame materials.")
     lam = project.materials[pname].conductivity
     # surface resistances of the conditions on the panel's surfaces
     tol = 1e-6 * max(abs(v) for v in (px0, py0, px1, py1, 1.0)) + 1e-6
@@ -120,9 +233,29 @@ def frame_u_value(project, res) -> FrameResult | None:
     if len({b.temperature for b in bcs}) < 2:
         rsi, rse = DEFAULT_RSI, DEFAULT_RSE
     up = 1.0 / (rsi + d / 1000.0 / lam + rse)
+    typed_up = _num(spec.get("up"))
+    entered = False
+    if spec.get("up") not in (None, ""):
+        if typed_up is None or typed_up <= 0:
+            errors.append("The panel U-value Up must be a number greater than zero.")
+        else:
+            up, entered = typed_up, True
     phi = res.heat_in
-    uf = (phi / res.delta_t - up * bp / 1000.0) / (bf / 1000.0) if bf > 0 else float("nan")
+    uf = (phi / res.delta_t - up * bp / 1000.0) / (bf / 1000.0) if (bf > 0 and res.delta_t) else float("nan")
+    if kind != "up" and not errors and uf < 0:
+        errors.append(f"{sym} comes out negative: Up·bp is larger than Φ/ΔT. Check the panel width bp, the panel "
+                      f"U-value and the boundary conditions.")
     return FrameResult(phi=phi, delta_t=res.delta_t, u_panel=up, b_panel=bp, b_frame=bf, d_panel=d,
                        lambda_panel=lam, rsi=rsi, rse=rse, u_frame=uf, axis=axis,
                        panel_box=(px0, py0, px1, py1), frame_box=(fx0, fy0, fx1, fy1),
-                       frame_materials=frame, panel_material=pname, panel_sides=sides)
+                       frame_materials=frame, panel_material=pname, panel_sides=sides, kind=kind,
+                       error=" ".join(errors), u_panel_entered=entered)
+
+
+
+def _bad(res, kind, frame, pname, msg) -> FrameResult:
+    nan = float("nan")
+    return FrameResult(phi=res.heat_in, delta_t=res.delta_t, u_panel=nan, b_panel=0.0, b_frame=0.0, d_panel=0.0,
+                       lambda_panel=0.0, rsi=DEFAULT_RSI, rse=DEFAULT_RSE, u_frame=nan, axis="x",
+                       panel_box=(0, 0, 0, 0), frame_box=(0, 0, 0, 0), frame_materials=frame,
+                       panel_material=pname, kind=kind, error=msg)

@@ -13,7 +13,8 @@ with temperature, isotherm, heat-flux and infrared-style plots and a PDF report.
 
 - **Drawing**: rectangles and polygons with snapping to grid, corners and edges, typed
   coordinates (`x,y` or relative `@dx,dy`), corner editing, move, duplicate, draw order,
-  undo/redo. DXF import and export.
+  undo/redo. DXF import and export. The mouse wheel zooms around the cursor, the pressed wheel pans,
+  and double-clicking the wheel zooms to the whole drawing (or the whole report page).
 - **Materials library**: about 70 generic materials (concrete, masonry, insulation,
   timber, metals, plastics, seals, glazing, ground), anisotropic materials, custom
   materials, and air cavities with equivalent conductivity (EN ISO 10077-2 style method).
@@ -47,23 +48,34 @@ with the sheet.
    profile, becomes *Unventilated air cavity*. The Model sheet then opens with **Assign Properties**.
 4. **Assign Properties.** Pick a material in the Materials list (project materials above the material
    database; double-click a database entry to add it) and click the domains. The box next to the cursor
-   shows the current material, and you can change it there.
+   shows the current material, and you can change it there. Esc clears the selection; a second Esc
+   goes back to the Select tool.
 5. **Boundary Condition.** First the **inner** side: click its **start point** and its **end point** on
    the border. Then the **outer** side: start point, end point. Everything between the two points gets
    the side's condition (by default the first Interior and the first Exterior condition; pick another in
    the Boundary tab or in the box next to the cursor), with a preview while you move. Right-click
    switches to the other way round, Tab switches between the inner and outer side, and Esc cancels.
-   Start and end points can be in the middle of an edge. Edges without a condition are adiabatic
-   (symmetry / model section).
+   Start and end points can be in the middle of an edge. As in CAD, the cursor snaps to corners of the
+   border (square), to points where a material interface or an imported line meets it (X) and to edge
+   midpoints (triangle); the box next to the cursor names the snap. Edges without a condition are
+   adiabatic (symmetry / model section). EN ISO 10077-2 uses the reduced interior resistance (Rsi 0.20)
+   only in corners and along the frame's inner side; flat interior surfaces keep Rsi 0.13.
 6. **Calculate** (F5 or ▶). The Calculation window shows the status, the time, the progress and a
-   protocol, and has a Stop button. You stay on the Model sheet.
+   protocol, and has a Stop button. You stay on the Model sheet. Each air cavity takes its thickness d
+   along its own heat flow direction (EN ISO 10077-2), found from the temperature field.
 7. **Report pages.** Report 1 shows the materials with a materials table (λ, ε, area). Report 2 shows the
    isotherms and the temperature field with a colour scale and the key figures. Report 3 shows the
    **frame U-value Uf** (EN ISO 10077-2), Uf = (Φ/ΔT − Up·bp)/bf, with Up (1D through the panel), bp and
-   bf drawn as dimensions. The **U-value…** tool in the Toolbox asks which value to calculate (Uf with the
-   formula, Uf or Up), then for the frame materials, and places it where you click. **Results → Frame
-   materials…** sets which materials make up the frame, which one is the panel, and optionally fixed
-   widths bf and bp. A frame between two panels (a mullion, a T-profile or an interlock) counts both
+   bf drawn as dimensions. The **U-value…** tool in the Toolbox opens one dialog, as in Flixo: the
+   **Type** drop-down (Uf frame, Um mullion, Ut transom, Utj transom/mullion joint with 2 constructions,
+   U of one construction, Up panel), the panel position (automatic, left/below or right/above the frame),
+   the frame width (max. of projections or an entered value), the panel and its width, the panel
+   U-value (calculated 1D or entered), the frame materials and whether to show the formula or the value.
+   The result is shown live, and inputs that do not fit the model (no panel on the chosen side, a panel
+   width longer than the panel, the panel ticked as a frame material, a negative result and so on) are
+   refused with the reason instead of giving a number. Each U-value object keeps its own settings;
+   select it and use **Edit U-value…** in Properties to change them. **Results → Frame materials…**
+   opens the same dialog for the project's default. A frame between two panels (a mullion, a T-profile or an interlock) counts both
    panel widths. You can drag and resize every object, and delete it with Del. The Toolbox
    inserts result objects, values (U, Φ, ψ, fRsi, θsi,min), tables, text, lines, rectangles, ellipses and
    images. Properties switches a result object's layers (materials, temperature field, isotherms,
