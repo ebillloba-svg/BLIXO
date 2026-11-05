@@ -278,6 +278,7 @@ class ModelCanvas(SheetCanvas):
     selectionChanged = Signal(object)  # list of region indices
     materialChosen = Signal(str)  # picked in the box next to the cursor
     bcChosen = Signal(str)
+    toolChosen = Signal(str)  # the canvas changed tool by itself (Esc)
 
     TOOLS = ("select", "rect", "ellipse", "polygon", "fill", "paint", "cavity", "erase", "measure", "boundary")
 
@@ -305,6 +306,8 @@ class ModelCanvas(SheetCanvas):
         self._bstart = None  # boundary tool: start point on the border
         self._bhover = None
         self._bflip = False
+        self._bsnaps = None
+        self._bsnap_kind = ""
         self.box = CursorBox(self.viewport())
         self.box.chosen.connect(self._box_chosen)
 
@@ -391,6 +394,7 @@ class ModelCanvas(SheetCanvas):
     def refresh(self):
         self._bsegs = boundary_segments(self.project) if (self.project and self.project.regions) else []
         self._loops = _chain_loops(self._bsegs)
+        self._bsnaps = None  # snap points of the boundary tool, found when first needed
         self.viewport().update()
 
     def region_at(self, p):
@@ -431,6 +435,7 @@ class ModelCanvas(SheetCanvas):
 
     # --------------------------------------------------------------- events
     def mousePressEvent(self, ev):
+        self.setFocus()  # so Esc and Tab reach the drawing
         if self._start_pan(ev):
             return
         sp = self.mapToScene(ev.position().toPoint())
@@ -483,6 +488,10 @@ class ModelCanvas(SheetCanvas):
         self.viewport().update()
 
     def mouseDoubleClickEvent(self, ev):
+        if ev.button() == Qt.MiddleButton:
+            self._end_pan()
+            self.zoom_fit()  # double-click the wheel: zoom to the whole drawing, as in CAD
+            return
         if self.tool == "polygon":
             self.finish_polygon()
 
@@ -494,6 +503,8 @@ class ModelCanvas(SheetCanvas):
         self._cursor, self._snap_kind = p, kind
         if self.tool == "boundary":
             self._bhover = self._border_point(sp)
+            if self._bhover is not None:
+                p, kind = QPointF(*self._bhover[2]), SNAP_LABELS.get(self._bsnap_kind, "")
         self._update_box(ev.position())
         if self._drag:
             self._move_drag(p)
@@ -516,9 +527,19 @@ class ModelCanvas(SheetCanvas):
     def keyPressEvent(self, ev):
         k = ev.key()
         if k == Qt.Key_Escape:
+            busy = bool(self._draft or self._drag or self._bstart is not None)
             self._draft = []
             self._drag = None
             self._bstart = None
+            if self.selected:
+                # Esc clears the selection (Assign Properties, Select and the other tools)
+                self.selected = []
+                self.selectionChanged.emit(self.selected)
+            elif not busy and self.tool in ("paint", "fill", "cavity", "erase"):
+                # a second Esc leaves the tool, as in CAD
+                self.set_tool("select")
+                self.toolChosen.emit("select")
+            self.box.hide()
             self.refresh()
         elif k == Qt.Key_Tab and self.tool == "boundary":
             self.set_bc_side("Exterior" if self.bc_side == "Interior" else "Interior")
@@ -714,25 +735,100 @@ class ModelCanvas(SheetCanvas):
         self.changed.emit("Boundary condition")
 
     # start point to end point along the border
+    def boundary_snaps(self):
+        """CAD-style snap points on the outer border: [(loop, edge, (x, y), kind)].
+
+        kind is "end" (a corner of the border), "cross" (where another line of the drawing, a material
+        interface or an imported line, meets or crosses the border) or "mid" (the middle of a border edge)."""
+        if self._bsnaps is not None:
+            return self._bsnaps
+        out = []
+        others = []  # straight pieces of the drawing that are not the border itself
+        if self.project:
+            for r in self.project.regions:
+                for ring in (r.points, *r.holes):
+                    others += [(ring[k], ring[(k + 1) % len(ring)]) for k in range(len(ring))]
+            if self.show_import:
+                for ln in self.project.import_lines:
+                    if ln["layer"] in self.hidden_layers:
+                        continue
+                    pts = ln["points"]
+                    others += [(pts[k], pts[k + 1]) for k in range(len(pts) - 1)]
+        O = np.array([(a[0], a[1], b[0], b[1]) for a, b in others], float).reshape(-1, 4)
+        # border corners shared by two or more domains: a material interface meets the border there
+        owners = {}
+        if self.project:
+            for ri, r in enumerate(self.project.regions):
+                for ring in (r.points, *r.holes):
+                    for x, y in ring:
+                        owners.setdefault((round(x, 6), round(y, 6)), set()).add(ri)
+        for li, loop in enumerate(self._loops):
+            n = len(loop)
+            span = max(1.0, float(np.ptp(np.array(loop, float), axis=0).max()))
+            tol = 1e-6 * span
+            for k in range(n):
+                a, b = np.array(loop[k], float), np.array(loop[(k + 1) % n], float)
+                shared = len(owners.get((round(float(a[0]), 6), round(float(a[1]), 6)), ())) > 1
+                out.append((li, k, (float(a[0]), float(a[1])), "cross" if shared else "end"))
+                d = b - a
+                L = float(np.hypot(*d))
+                if L <= tol:
+                    continue
+                out.append((li, k, (float(a[0] + d[0] / 2), float(a[1] + d[1] / 2)), "mid"))
+                if not len(O):
+                    continue
+                # crossings of the other lines with this edge (and their end points lying on it)
+                p, r = O[:, :2], O[:, 2:] - O[:, :2]
+                den = d[0] * r[:, 1] - d[1] * r[:, 0]
+                ap = p - a
+                ok = np.abs(den) > 1e-12 * L * np.maximum(np.hypot(r[:, 0], r[:, 1]), 1e-12)
+                t = np.where(ok, (ap[:, 0] * r[:, 1] - ap[:, 1] * r[:, 0]) / np.where(ok, den, 1), -1)
+                u = np.where(ok, (ap[:, 0] * d[1] - ap[:, 1] * d[0]) / np.where(ok, den, 1), -1)
+                e = tol / L
+                hit = ok & (t > e) & (t < 1 - e) & (u >= -e) & (u <= 1 + e)
+                ts = list(t[hit])
+                # end points of collinear pieces lying on the edge (a material change along the border)
+                for q in (O[:, :2], O[:, 2:]):
+                    tq = ((q - a) @ d) / (L * L)
+                    dist = np.abs((q[:, 0] - a[0]) * d[1] - (q[:, 1] - a[1]) * d[0]) / L
+                    ts += list(tq[(dist <= tol * 10) & (tq > e) & (tq < 1 - e)])
+                for tt in sorted(set(np.round(ts, 9))):
+                    q = a + tt * d
+                    out.append((li, k, (float(q[0]), float(q[1])), "cross"))
+        self._bsnaps = out
+        return out
+
     def _border_point(self, sp):
-        """Nearest point on the outer border within reach: (loop, edge, point) or None."""
+        """Nearest point on the outer border within reach: (loop, edge, point) or None.
+
+        Corners, crossings and edge midpoints pull the cursor in, as object snaps do in CAD."""
         tol = 10 * self.px()
-        vtol = 7 * self.px()
-        best, bd = None, tol
         p = np.array([sp.x(), sp.y()])
+        self._bsnap_kind = ""
+        if self.snap_objects:
+            best, bd = None, SNAP_PX * 1.4 * self.px()
+            rank = {"end": 0, "cross": 0, "mid": 1}
+            for li, k, q, kind in self.boundary_snaps():
+                d = float(np.hypot(q[0] - p[0], q[1] - p[1]))
+                # corners and crossings win over midpoints at the same distance
+                score = d + rank[kind] * 0.25 * bd
+                if d < bd * 1.0 and (best is None or score < best[0]):
+                    best = (score, (li, k, q), kind)
+            if best is not None:
+                self._bsnap_kind = best[2]
+                return best[1]
+        best, bd = None, tol
         for li, loop in enumerate(self._loops):
             n = len(loop)
             for k in range(n):
                 a, b = np.array(loop[k], float), np.array(loop[(k + 1) % n], float)
                 q, d = _project(p, a, b)
                 if d < bd:
-                    if np.hypot(*(q - a)) < vtol:
-                        q = a
-                    elif np.hypot(*(q - b)) < vtol:
-                        q = b
-                    elif self.snap_grid:
+                    if self.snap_grid:
                         q = _grid_on_edge(q, a, b, self.grid_step() / 2)
                     best, bd = (li, k, (float(q[0]), float(q[1]))), d
+        if best is not None:
+            self._bsnap_kind = "edge"
         return best
 
     def border_path(self, start, end, flip=False):
@@ -815,7 +911,8 @@ class ModelCanvas(SheetCanvas):
         elif self.tool == "boundary" and self.project:
             bcs = list(self.project.boundary_conditions)
             step = "end point" if self._bstart is not None else "start point"
-            self.box.set_items(f"{self.bc_side}: {step}", bcs, self.current_bc)
+            snap = SNAP_LABELS.get(self._bsnap_kind, "") if self._bhover is not None else ""
+            self.box.set_items(f"{self.bc_side}: {step}" + (f"  ·  {snap}" if snap else ""), bcs, self.current_bc)
             self.box.follow(pos)
         else:
             self.box.hide()
@@ -883,14 +980,15 @@ class ModelCanvas(SheetCanvas):
                     painter.setPen(pen)
                     for a, b in self.border_path(self._bstart, end, self._bflip):
                         painter.drawLine(QPointF(*a), QPointF(*b))
-                for pt, col in ((self._bstart, "#e0007a"), (end, "#ff9d00")):
-                    if pt is not None:
-                        s_ = 4 * px
-                        pen = QPen(QColor(col), 2)
-                        pen.setCosmetic(True)
-                        painter.setPen(pen)
-                        painter.setBrush(QBrush(QColor("white")))
-                        painter.drawEllipse(QPointF(*pt[2]), s_, s_)
+                if self._bstart is not None:
+                    s_ = 4 * px
+                    pen = QPen(QColor("#e0007a"), 2)
+                    pen.setCosmetic(True)
+                    painter.setPen(pen)
+                    painter.setBrush(QBrush(QColor("white")))
+                    painter.drawEllipse(QPointF(*self._bstart[2]), s_, s_)
+                if end is not None:
+                    _draw_snap_marker(painter, QPointF(*end[2]), self._bsnap_kind or "edge", px)
         sel_pen = QPen(QColor("#1769ff"), 2)
         sel_pen.setCosmetic(True)
         for i in self.selected:
@@ -1036,6 +1134,31 @@ def with_rulers(canvas: SheetCanvas) -> QWidget:
     g.addWidget(Ruler(canvas, False), 1, 0)
     g.addWidget(canvas, 1, 1)
     return w
+
+
+SNAP_LABELS = {"end": "Endpoint", "cross": "Intersection", "mid": "Midpoint", "edge": "Nearest", "vertex": "Endpoint"}
+
+
+def _draw_snap_marker(painter, c, kind, px):
+    """CAD object-snap marker: square = endpoint, X = intersection, triangle = midpoint, circle = on the edge."""
+    s = 6 * px
+    pen = QPen(QColor({"end": "#00a050", "cross": "#d4007a", "mid": "#1769ff"}.get(kind, "#ff7a00")), 2)
+    pen.setCosmetic(True)
+    painter.setPen(pen)
+    painter.setBrush(Qt.NoBrush)
+    if kind == "end":
+        painter.drawRect(QRectF(c.x() - s, c.y() - s, 2 * s, 2 * s))
+    elif kind == "cross":
+        painter.drawLine(QPointF(c.x() - s, c.y() - s), QPointF(c.x() + s, c.y() + s))
+        painter.drawLine(QPointF(c.x() - s, c.y() + s), QPointF(c.x() + s, c.y() - s))
+    elif kind == "mid":
+        path = QPainterPath(QPointF(c.x(), c.y() + s * 1.15))
+        path.lineTo(QPointF(c.x() - s, c.y() - s * 0.6))
+        path.lineTo(QPointF(c.x() + s, c.y() - s * 0.6))
+        path.closeSubpath()
+        painter.drawPath(path)
+    else:
+        painter.drawEllipse(c, s * 0.8, s * 0.8)
 
 
 def _fmt(v):

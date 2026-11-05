@@ -1,4 +1,4 @@
-"""Calculation window, Frame Materials dialog and Print dialog."""
+"""Calculation window, U-value dialog and Print dialog."""
 from __future__ import annotations
 
 import time
@@ -107,79 +107,6 @@ class CalculationDialog(QDialog):
         self.adjustSize()
 
 
-class FrameMaterialsDialog(QDialog):
-    """Choose the materials that make up the frame, and the panel, for Uf (EN ISO 10077-2)."""
-
-    def __init__(self, project, parent=None):
-        super().__init__(parent)
-        from ..frame import frame_materials, panel_material
-        self.setWindowTitle("Frame materials")
-        lay = QVBoxLayout(self)
-        form = QFormLayout()
-        self.type = QComboBox()
-        self.type.addItems(["Automatic"])
-        form.addRow("Type:", self.type)
-        self.panel = QComboBox()
-        used = list(dict.fromkeys(r.material for r in project.regions))
-        solids = [n for n in used if project.materials[n].kind == "solid"]
-        self.panel.addItems(solids)
-        current_frame = frame_materials(project)
-        p = panel_material(project, current_frame)
-        if p in solids:
-            self.panel.setCurrentText(p)
-        form.addRow("Panel:", self.panel)
-        fr = project.frame or {}
-        self.bf = QLineEdit(f"{float(fr['bf']):g}" if fr.get("bf") else "")
-        self.bf.setPlaceholderText("measured from the frame materials")
-        self.bp = QLineEdit("; ".join(f"{float(b):g}" for b in fr.get("bp", [])) if fr.get("bp") else "")
-        self.bp.setPlaceholderText("measured; two panels: 195; 195")
-        form.addRow("Frame width bf (mm):", self.bf)
-        form.addRow("Panel width bp (mm):", self.bp)
-        lay.addLayout(form)
-        g = QGroupBox("Frame materials")
-        gl = QVBoxLayout(g)
-        hint = QLabel("Tick the true frame materials (aluminium, steel, wood, thermal break and similar) that set "
-                      "the frame width bf. Leave out glazing gaskets, sealants and the panel.")
-        hint.setWordWrap(True)
-        gl.addWidget(hint)
-        self.list = QListWidget()
-        for n in used:
-            if project.materials[n].kind != "solid":
-                continue
-            it = QListWidgetItem(n)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked if n in current_frame else Qt.Unchecked)
-            self.list.addItem(it)
-        gl.addWidget(self.list)
-        lay.addWidget(g, 1)
-        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.accepted.connect(self.accept)
-        bb.rejected.connect(self.reject)
-        lay.addWidget(bb)
-        self.resize(380, 420)
-
-    def frame(self):
-        mats = [self.list.item(i).text() for i in range(self.list.count())
-                if self.list.item(i).checkState() == Qt.Checked]
-        out = {"materials": mats, "panel": self.panel.currentText()}
-        try:
-            bf = float(self.bf.text().replace(",", ".")) if self.bf.text().strip() else 0.0
-        except ValueError:
-            bf = 0.0
-        bp = []
-        for part in self.bp.text().replace(",", ".").split(";"):
-            try:
-                if part.strip():
-                    bp.append(float(part))
-            except ValueError:
-                pass
-        if bf > 0:
-            out["bf"] = bf
-        if bp:
-            out["bp"] = bp
-        return out
-
-
 class PrintDialog(QDialog):
     """What to print (active report, every report or the master page) and where."""
 
@@ -236,35 +163,186 @@ class InsertValueDialog(QDialog):
 
 
 class UValueDialog(QDialog):
-    """U-value tool: choose the value to calculate, then the frame materials."""
+    """U-value tool, as in Flixo: choose the value from a drop-down and the inputs it uses.
 
-    CHOICES = (("formula", "Frame U-value Uf with the formula (EN ISO 10077-2)"),
-               ("u_frame", "Frame U-value Uf, value only"),
-               ("u_panel", "Panel U-value Up, value only"))
+    Type (Uf, Um, Ut, Utj, U, Up), on which side of the frame the panel is, how the frame width
+    is found, the frame materials, the panel and its U-value. The result, or the reason it cannot
+    be calculated, is shown live so wrong inputs are seen before the object is placed."""
 
-    def __init__(self, parent=None):
+    def __init__(self, project, preview=None, spec=None, parent=None, show_display=True):
         super().__init__(parent)
+        from ..frame import SUBKINDS, U_TYPES, frame_materials, panel_material
         self.setWindowTitle("U-value")
+        self._preview = preview
+        spec = dict(spec if spec is not None else (project.frame or {}))
         lay = QVBoxLayout(self)
-        g = QGroupBox("Value to calculate")
+        form = QFormLayout()
+        self.type = QComboBox()
+        for k, (_sym, text) in U_TYPES.items():
+            self.type.addItem(text, k)
+        self.type.setCurrentIndex(max(0, self.type.findData(spec.get("type", "uf"))))
+        form.addRow("Type:", self.type)
+        self.subkind = QComboBox()
+        for k, text in SUBKINDS.items():
+            self.subkind.addItem(text, k)
+        self.subkind.setCurrentIndex(max(0, self.subkind.findData(spec.get("subkind", "auto"))))
+        form.addRow("Panel position:", self.subkind)
+        # frame width
+        self.bf_mode = QComboBox()
+        self.bf_mode.addItem("Max. of projections (measured)", "auto")
+        self.bf_mode.addItem("Entered value", "entered")
+        self.bf = QLineEdit(f"{float(spec['bf']):g}" if _is_num(spec.get("bf")) else str(spec.get("bf") or ""))
+        self.bf.setPlaceholderText("mm")
+        self.bf_mode.setCurrentIndex(1 if spec.get("bf") else 0)
+        row = QHBoxLayout()
+        row.addWidget(self.bf_mode, 1)
+        row.addWidget(self.bf)
+        self._bf_label = QLabel("Frame width bf:")
+        form.addRow(self._bf_label, row)
+        # panel
+        used = list(dict.fromkeys(r.material for r in project.regions))
+        solids = [n for n in used if project.materials[n].kind == "solid"]
+        current_frame = frame_materials(project) if not spec.get("materials") else \
+            [m for m in spec["materials"] if m in project.materials]
+        self.panel = QComboBox()
+        self.panel.addItems(solids)
+        saved = project.frame
+        project.frame = spec
+        try:
+            pm = panel_material(project, current_frame)
+        finally:
+            project.frame = saved
+        if pm in solids:
+            self.panel.setCurrentText(pm)
+        form.addRow("Panel:", self.panel)
+        self.bp_mode = QComboBox()
+        self.bp_mode.addItem("Measured beside the frame", "auto")
+        self.bp_mode.addItem("Entered value", "entered")
+        self.bp = QLineEdit("; ".join(f"{float(b):g}" if _is_num(b) else str(b) for b in spec.get("bp", []) or []))
+        self.bp.setPlaceholderText("mm; two panels: 195; 195")
+        self.bp_mode.setCurrentIndex(1 if spec.get("bp") else 0)
+        row = QHBoxLayout()
+        row.addWidget(self.bp_mode, 1)
+        row.addWidget(self.bp)
+        form.addRow("Panel width bp:", row)
+        self.up_mode = QComboBox()
+        self.up_mode.addItem("Calculated: 1 / (Rsi + d/λ + Rse)", "auto")
+        self.up_mode.addItem("Entered value", "entered")
+        self.up = QLineEdit(f"{float(spec['up']):g}" if _is_num(spec.get("up")) else str(spec.get("up") or ""))
+        self.up.setPlaceholderText("W/(m²·K)")
+        self.up_mode.setCurrentIndex(1 if spec.get("up") not in (None, "") else 0)
+        row = QHBoxLayout()
+        row.addWidget(self.up_mode, 1)
+        row.addWidget(self.up)
+        form.addRow("Panel U-value Up:", row)
+        lay.addLayout(form)
+        g = QGroupBox("Frame materials")
         gl = QVBoxLayout(g)
-        self._buttons = {}
-        for key, text in self.CHOICES:
-            b = QRadioButton(text)
-            gl.addWidget(b)
-            self._buttons[key] = b
-        self._buttons["formula"].setChecked(True)
-        lay.addWidget(g)
-        hint = QLabel("Next you choose the frame materials and the panel. Uf = (Φ/ΔT − Up·bp)/bf.")
+        hint = QLabel("Tick the true frame materials (aluminium, steel, wood, thermal break and similar) that set "
+                      "the frame width bf. Leave out glazing gaskets, sealants and the panel.")
         hint.setWordWrap(True)
-        lay.addWidget(hint)
+        gl.addWidget(hint)
+        self.list = QListWidget()
+        for n in solids:
+            it = QListWidgetItem(n)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if n in current_frame else Qt.Unchecked)
+            self.list.addItem(it)
+        gl.addWidget(self.list)
+        lay.addWidget(g, 1)
+        self.display = QComboBox()
+        self.display.addItem("Formula with the numbers", "formula")
+        self.display.addItem("Value only", "value")
         self.bold = QCheckBox("Bold")
-        lay.addWidget(self.bold)
+        if show_display:
+            row = QHBoxLayout()
+            row.addWidget(QLabel("Show as:"))
+            row.addWidget(self.display, 1)
+            row.addWidget(self.bold)
+            lay.addLayout(row)
+        self.result = QLabel()
+        self.result.setWordWrap(True)
+        self.result.setMinimumHeight(40)
+        self._style = ("QLabel {{ background: white; border: 1px solid #d5dae2; border-radius: 4px; padding: 6px; "
+                       "color: {}; }}")
+        self.result.setStyleSheet(self._style.format("#1f2937"))
+        lay.addWidget(self.result)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        bb.button(QDialogButtonBox.Ok).setText("Next…")
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+        for w in (self.type, self.subkind, self.bf_mode, self.bp_mode, self.up_mode, self.panel):
+            w.currentIndexChanged.connect(self._update)
+        for w in (self.bf, self.bp, self.up):
+            w.textChanged.connect(self._update)
+        self.list.itemChanged.connect(self._update)
+        self.resize(480, 640)
+        self._update()
 
     def choice(self):
-        return next(k for k, b in self._buttons.items() if b.isChecked())
+        return self.display.currentData()
+
+    def spec(self) -> dict:
+        out = {"type": self.type.currentData(), "subkind": self.subkind.currentData(),
+               "materials": [self.list.item(i).text() for i in range(self.list.count())
+                             if self.list.item(i).checkState() == Qt.Checked],
+               "panel": self.panel.currentText()}
+        if self.bf_mode.currentData() == "entered" and self.bf.text().strip():
+            out["bf"] = _parse(self.bf.text())
+        if self.bp_mode.currentData() == "entered" and self.bp.text().strip():
+            out["bp"] = [_parse(t) for t in self.bp.text().split(";") if t.strip()]
+        if self.up_mode.currentData() == "entered" and self.up.text().strip():
+            out["up"] = _parse(self.up.text())
+        return out
+
+    frame = spec  # the Frame materials command uses the same dialog
+
+    def _update(self, *_):
+        kind = self.type.currentData()
+        one = kind == "u1"
+        self._bf_label.setText("Width b:" if one else "Frame width bf:")
+        for w in (self.subkind, self.panel, self.bp_mode, self.bp, self.up_mode, self.up, self.list):
+            w.setEnabled(not one)
+        self.bf.setEnabled(self.bf_mode.currentData() == "entered")
+        self.bp.setEnabled(not one and self.bp_mode.currentData() == "entered")
+        self.up.setEnabled(not one and self.up_mode.currentData() == "entered")
+        if self._preview is None:
+            self.result.setText("Calculate the model (F5) to see the result here.")
+            return
+        fr = self._preview(self.spec())
+        if fr is None:
+            self.result.setText("Calculate the model (F5) to see the result here.")
+            self.result.setStyleSheet(self._style.format("#1f2937"))
+        elif fr.error:
+            self.result.setText(f"It is not possible to calculate {fr.symbol}: {fr.error}")
+            self.result.setStyleSheet(self._style.format("#b00020"))
+        else:
+            self.result.setStyleSheet(self._style.format("#1f2937"))
+            if kind == "up":
+                txt = f"Up = {fr.u_panel:.3f} W/(m²·K)  (d = {fr.d_panel:.2f} mm, λ = {fr.lambda_panel:g})"
+            elif kind == "u1":
+                txt = f"U = {fr.phi:.3f} / ({fr.delta_t:.1f} · {fr.b_frame / 1000:.4f}) = {fr.u_frame:.3f} W/(m²·K)"
+            else:
+                txt = (f"{fr.symbol} = ({fr.phi:.3f}/{fr.delta_t:.1f} − {fr.u_panel:.3f}·{fr.b_panel / 1000:.3f}) / "
+                       f"{fr.b_frame / 1000:.4f} = {fr.u_frame:.3f} W/(m²·K)\n"
+                       f"bf = {fr.b_frame:.2f} mm, bp = {fr.b_panel:.2f} mm, Up = {fr.u_panel:.3f}"
+                       f"{' (entered)' if fr.u_panel_entered else ''}")
+            self.result.setText(txt)
+
+
+def _is_num(v):
+    try:
+        float(v)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def _parse(text):
+    """A number from what was typed (comma or point); the text itself when it is not a number."""
+    t = text.strip().replace(",", ".")
+    try:
+        return float(t)
+    except ValueError:
+        return t
+

@@ -27,7 +27,7 @@ from .panels import (BoundariesTab, ComponentsTab, DocumentsTab, ImportDxfDialog
                      PropertiesPanel, PsiDialog, StyleTab, ToolboxPanel, UCalculator)
 from .report_sheet import ReportCanvas, default_object, encode_image_file
 from .results import ResultsView
-from .workflow_dialogs import CalculationDialog, FrameMaterialsDialog, InsertValueDialog, PrintDialog, UValueDialog
+from .workflow_dialogs import CalculationDialog, InsertValueDialog, PrintDialog, UValueDialog
 
 FILE_FILTER = "Blixo project (*.blx *.bsx);;All files (*)"
 FIXED_SHEETS = ("Import", "Model", "Master-Report")
@@ -109,6 +109,7 @@ class MainWindow(QMainWindow):
                 f"x {x:.2f}  y {y:.2f} mm" + (f"  [{k}]" if k else "")))
             c.message.connect(lambda m: self.statusBar().showMessage(m, 10000))
             c.viewChanged.connect(self._update_zoom_label)
+            c.toolChosen.connect(self._on_canvas_tool)
         self.canvas.materialChosen.connect(self._on_material_pick)
         self.canvas.bcChosen.connect(self._on_bc_pick)
         rc = self.report_canvas
@@ -579,19 +580,21 @@ class MainWindow(QMainWindow):
     def _insert_report_object(self, tool, x, y):
         d = default_object(tool, x, y)
         if tool == "uvalue":
-            dlg = UValueDialog(self)
+            if not self.project.regions:
+                QMessageBox.information(self, "Blixo", "Build the model first.")
+                return
+            dlg = UValueDialog(self.project, self._uvalue_preview(), parent=self)
             if dlg.exec() != QDialog.Accepted:
                 return
-            if self.project.regions:
-                fdlg = FrameMaterialsDialog(self.project, self)
-                if fdlg.exec() != QDialog.Accepted:
-                    return
-                self.project.frame = fdlg.frame()
-                self._report_context()
+            spec = dlg.spec()
+            # the latest U-value also drives the frame dimensions and the results table
+            self.project.frame = dict(spec)
+            self._report_context()
             choice = dlg.choice()
             d = default_object("frame_formula" if choice == "formula" else "value", x, y)
+            d["calc"] = spec
             if choice != "formula":
-                d["kind"] = choice
+                d["kind"] = "u_panel" if spec.get("type") == "up" else "u_frame"
                 d["bold"] = dlg.bold.isChecked()
         elif tool == "value":
             dlg = InsertValueDialog(self)
@@ -646,15 +649,46 @@ class MainWindow(QMainWindow):
         if d is None:
             self.props.show_for(self.project, [])
         else:
-            self.props.show_report_item(d, self._on_report_edit, self._choose_report_image)
+            self.props.show_report_item(d, self._on_report_edit, self._choose_report_image,
+                                        on_uvalue=self.edit_uvalue_object)
+
+    def _uvalue_preview(self):
+        """A function giving the U-value for dialog settings, or None before the model is calculated."""
+        if self.res is None or self._calc_project is None:
+            return None
+        from ..frame import frame_u_value
+        res, calc = self.res, self._calc_project
+
+        def preview(spec):
+            try:
+                return frame_u_value(calc, res, spec)
+            except Exception:  # noqa: BLE001
+                return None
+        return preview
+
+    def edit_uvalue_object(self, d):
+        """Change the calculation of a U-value object on a report (Properties > Edit U-value…)."""
+        dlg = UValueDialog(self.project, self._uvalue_preview(), spec=d.get("calc"), parent=self)
+        dlg.display.setCurrentIndex(0 if d.get("type") == "frame_formula" else 1)
+        dlg.display.setEnabled(False)
+        dlg.bold.setChecked(bool(d.get("bold")))
+        if dlg.exec() != QDialog.Accepted:
+            return
+        d["calc"] = dlg.spec()
+        if d.get("type") == "value":
+            d["kind"] = "u_panel" if d["calc"].get("type") == "up" else "u_frame"
+            d["bold"] = dlg.bold.isChecked()
+        self.project.frame = dict(d["calc"])
+        self._report_context()
+        self._on_report_edit("U-value")
 
     def frame_materials(self):
         if not self.project.regions:
             QMessageBox.information(self, "Blixo", "Build the model first.")
             return
-        dlg = FrameMaterialsDialog(self.project, self)
+        dlg = UValueDialog(self.project, self._uvalue_preview(), parent=self, show_display=False)
         if dlg.exec() == QDialog.Accepted:
-            self.project.frame = dlg.frame()
+            self.project.frame = dlg.spec()
             self._on_report_edit("Report object")
             self._report_context()
 
@@ -1151,6 +1185,13 @@ class MainWindow(QMainWindow):
         self.canvas.invalidate_faces()
 
     # ------------------------------------------------------------- tools
+    def _on_canvas_tool(self, tool):
+        for k, a in self.actions.items():
+            if k.startswith("tool_"):
+                a.setChecked(k == f"tool_{tool}")
+        if hasattr(self, "toolbox"):
+            self.toolbox.set_current_tool(tool)
+
     def set_tool(self, tool):
         for k, a in self.actions.items():
             if k.startswith("tool_"):

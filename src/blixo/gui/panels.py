@@ -624,11 +624,11 @@ class PropertiesPanel(QWidget):
                 it.setIcon(1, swatch(b.color))
         self._busy = False
 
-    def show_report_item(self, d, on_change, on_image=None):
+    def show_report_item(self, d, on_change, on_image=None, on_uvalue=None):
         """Properties of a report object; edits call on_change(description)."""
         from ..reports import LAYER_LABELS, RESULT_LAYERS, VALUE_KINDS
         names = {"result": "Result object", "materials_table": "Materials table", "color_scale": "Temperature scale",
-                 "results_table": "Results table", "frame_formula": "Frame U-value Uf", "value": "Value",
+                 "results_table": "Results table", "frame_formula": "U-value", "value": "Value",
                  "text": "Text", "image": "Image", "line": "Line", "rect": "Rectangle", "ellipse": "Ellipse"}
         self.selected = []
         head = self._head("Selected object")
@@ -661,6 +661,22 @@ class PropertiesPanel(QWidget):
                 on_change("Value")
             combo.activated.connect(set_kind)
             self.tree.setItemWidget(mi, 1, combo)
+        is_u = d.get("type") == "frame_formula" or (d.get("type") == "value"
+                                                    and d.get("kind") in ("u_frame", "u_panel"))
+        if is_u and on_uvalue is not None:
+            from ..frame import SUBKINDS, U_TYPES
+            calc = d.get("calc") or {}
+            g = QTreeWidgetItem(head, ["Calculation", ""])
+            g.setExpanded(True)
+            QTreeWidgetItem(g, ["Type", U_TYPES.get(calc.get("type", "uf"), U_TYPES["uf"])[1]])
+            QTreeWidgetItem(g, ["Panel position", SUBKINDS.get(calc.get("subkind", "auto"), "")])
+            QTreeWidgetItem(g, ["Frame width", f"{calc['bf']} mm (entered)" if calc.get("bf") else "Max. of projections"])
+            QTreeWidgetItem(g, ["Panel", calc.get("panel") or "Automatic"])
+            QTreeWidgetItem(g, ["Panel U-value", f"{calc['up']} (entered)" if calc.get("up") else "Calculated"])
+            mi = QTreeWidgetItem(g, ["", ""])
+            b = QPushButton("Edit U-value…")
+            b.clicked.connect(lambda: on_uvalue(d))
+            self.tree.setItemWidget(mi, 1, b)
         if d.get("type") in ("line", "rect", "ellipse"):
             self._editable(head, "Color", d.get("color", "#222222"), ("rtext", "color"))
             self._editable(head, "Line width [mm]", f"{d.get('width', 0.3):g}", ("rnum", "width"))

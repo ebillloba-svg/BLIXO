@@ -101,14 +101,17 @@ def heat_flow_axis(project: Project) -> str:
     return "y" if dy > dx else "x"
 
 
-def _region_conductivities(project: Project, polys) -> tuple:
+def _region_conductivities(project: Project, polys, axes: Optional[dict] = None) -> tuple:
+    """Conductivities per region. Air cavities take their thickness d along their own
+    heat flow axis (axes[idx], "x" or "y"); before the first solution the overall axis is used."""
     kx, ky, eq = [], [], {}
     axis = heat_flow_axis(project)
+    axes = axes or {}
     for idx, (r, p) in enumerate(zip(project.regions, polys)):
         m = project.materials[r.material]
         if m.kind == "cavity":
             x0, y0, x1, y1 = p.bounds
-            along, across = (x1 - x0, y1 - y0) if axis == "x" else (y1 - y0, x1 - x0)
+            along, across = (x1 - x0, y1 - y0) if axes.get(idx, axis) == "x" else (y1 - y0, x1 - x0)
             lam = cavity.equivalent_conductivity(
                 along * 1e-3, across * 1e-3, p.area * 1e-6,
                 direction=m.cavity_direction, ventilation=m.cavity_ventilation,
@@ -120,6 +123,22 @@ def _region_conductivities(project: Project, polys) -> tuple:
             kx.append(m.kx)
             ky.append(m.ky)
     return np.array(kx), np.array(ky), eq
+
+
+def cavity_axes(mesh: Mesh, T: np.ndarray, cavities) -> dict:
+    """The axis ("x" or "y") along which heat flows through each cavity region, from the temperature field.
+
+    EN ISO 10077-2 takes a cavity's thickness d in its own heat flow direction. In a frame the
+    heat can run across one chamber and along the next, so each cavity gets its own direction."""
+    area, gx, gy = gradients(mesh.nodes, mesh.triangles, T)
+    out = {}
+    for idx in cavities:
+        sel = mesh.tri_region == idx
+        if not sel.any():
+            continue
+        mx, my = (area[sel] * gx[sel]).sum(), (area[sel] * gy[sel]).sum()
+        out[idx] = "x" if abs(mx) > abs(my) else "y"
+    return out
 
 
 def _edge_assignments(project: Project, mesh: Mesh, tol: float) -> np.ndarray:
@@ -170,7 +189,11 @@ def analyse(project: Project, progress: Optional[Callable[[str, float], None]] =
     history = []
     q_prev = None
     iterations = settings.max_iterations if settings.adaptive else 1
-    for it in range(max(iterations, 1)):
+    axes: dict = {}
+    max_passes = max(iterations, 1) + 3  # room to settle the cavity directions
+    it = -1
+    while it + 1 < max_passes:
+        it += 1
         mesh = mesher.mesh()
         kx = kx_r[mesh.tri_region]
         ky = ky_r[mesh.tri_region]
@@ -193,11 +216,20 @@ def analyse(project: Project, progress: Optional[Callable[[str, float], None]] =
         eta2, rel = error_indicator(mesh.nodes, mesh.triangles, T, kx, ky, mesh.tri_region)
         history.append({"pass": it + 1, "nodes": int(mesh.n_nodes), "elements": int(mesh.n_elements),
                         "heat_flow": float(q_in), "error": rel})
+        # each cavity's thickness follows its own heat flow direction (found from this solution)
+        new_axes = cavity_axes(mesh, T, eq) if eq else {}
+        settled = new_axes == axes or it >= max(iterations, 1) + 2
+        if not settled:
+            axes = new_axes
+            kx_r, ky_r, eq = _region_conductivities(project, vis, axes)
         converged = (q_prev is not None and it >= 3 and rel < 0.05 and
                      abs(q_in - q_prev) <= settings.tolerance * max(abs(q_in), 1e-30))
-        if converged or it == iterations - 1 or mesh.n_nodes > settings.max_nodes * 0.5:
+        done = converged or it >= iterations - 1 or mesh.n_nodes > settings.max_nodes * 0.5
+        if done and settled:
             break
-        q_prev = q_in
+        q_prev = q_in if settled else None
+        if done:
+            continue  # same mesh, new cavity conductivities
         # Doerfler marking: refine the elements holding half of the error
         order = np.argsort(-eta2)
         cum = np.cumsum(eta2[order])
