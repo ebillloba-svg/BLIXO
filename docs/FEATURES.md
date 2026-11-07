@@ -17,6 +17,11 @@ commonly offer, based on their public documentation.
 | Materials | Manufacturer libraries, import/export of libraries | ⏳ (JSON loader in API) |
 | Boundaries | ISO 6946 / 10077-2 / 13788 presets, fixed T, flux, adiabatic | ✅ |
 | Boundaries | U-value tags with projected lengths | ✅ |
+| Boundaries | NFRC 100 film coefficients with per-surface radiation, ISO 15099 natural convection | ✅ |
+| Standards | DIN EN ISO 10077-2 and NFRC 100 (ISO 15099 / THERM method), per project | ✅ |
+| Materials | ISO 15099 frame cavities with each cavity's own ΔT and mean temperature | ✅ |
+| Results | NFRC frame and edge-of-glass U-factors (automatic sight line) | ✅ |
+| Results | NFRC centre-of-glass and total product U-factor (area weighting) | ⏳ |
 | Solver | Quality mesh, adaptive refinement, error estimate | ✅ |
 | Solver | Validated against ISO 10211 case 2 | ✅ |
 | Solver | ISO 10077-2 Annex D frame cases, ISO 10211 3D cases | ⏳ |

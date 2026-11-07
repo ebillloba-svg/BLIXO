@@ -11,6 +11,7 @@ from . import __version__
 def _summary(project, res) -> dict:
     out = {
         "project": project.name,
+        "standard": project.standard,
         "heat_in_W_per_m": res.heat_in,
         "heat_out_W_per_m": res.heat_out,
         "delta_t_K": res.delta_t,
@@ -26,6 +27,14 @@ def _summary(project, res) -> dict:
                        for k, b in res.boundaries.items()},
         "warnings": res.warnings,
     }
+    from .standards import NFRC100
+    if project.standard == NFRC100:
+        from .nfrc import nfrc_u_factors
+        n = nfrc_u_factors(project, res)
+        if n is not None:
+            out["nfrc"] = {"u_frame_W_per_m2K": n.u_frame, "u_edge_W_per_m2K": n.u_edge if n.sides else None,
+                           "frame_width_mm": n.b_frame, "edge_of_glass_mm": n.edge, "edge_bands": n.sides,
+                           "sight_lines_mm": n.sight_lines, "glazing": n.glazing, "error": n.error}
     return out
 
 
@@ -37,6 +46,9 @@ def main(argv=None) -> int:
     s.add_argument("project")
     s.add_argument("--report", help="Write a PDF report")
     s.add_argument("--json", help="Write results as JSON")
+    s.add_argument("--standard", choices=["iso10077", "nfrc100"],
+                   help="Calculate to DIN EN ISO 10077-2 (iso10077) or NFRC 100 (nfrc100) instead of the "
+                        "standard saved in the project")
     s.add_argument("--point", action="append", default=[], metavar="X,Y",
                    help="Print the temperature at a point (mm)")
     v = sub.add_parser("validate", help="Run the ISO 10211 validation cases")
@@ -52,6 +64,9 @@ def main(argv=None) -> int:
     if args.cmd == "solve":
         from .model import Project
         project = Project.load(args.project)
+        if args.standard:
+            from .standards import apply_standard
+            apply_standard(project, args.standard)
         res = analyse(project, progress=lambda m, f: print(f"[{f:4.0%}] {m}", file=sys.stderr))
         summary = _summary(project, res)
         for pt in args.point:

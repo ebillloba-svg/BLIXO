@@ -16,7 +16,9 @@ A4 = (8.27, 11.69)
 
 
 def key_figures(project, res) -> list:
+    from .standards import NFRC100, label
     rows = [
+        ("Calculation standard", label(getattr(res, "standard", project.standard))),
         ("Heat flow in", f"{res.heat_in:.4f} W/m"),
         ("Heat flow out", f"{-res.heat_out:.4f} W/m"),
         ("Temperature difference ΔT", f"{res.delta_t:.2f} K"),
@@ -35,6 +37,16 @@ def key_figures(project, res) -> list:
             rows.append((f"U-value '{tag}' (projected x {t.length_x * 1000:.0f} mm)", f"{t.u_x:.4f} W/(m²·K)"))
         if t.u_y is not None and abs(t.length_y - t.length) > 1e-9:
             rows.append((f"U-value '{tag}' (projected y {t.length_y * 1000:.0f} mm)", f"{t.u_y:.4f} W/(m²·K)"))
+    if getattr(res, "standard", "") == NFRC100:
+        from .nfrc import nfrc_u_factors
+        n = nfrc_u_factors(project, res)
+        if n is not None and not (n.error and n.u_frame != n.u_frame):
+            rows.append((f"NFRC frame U-factor Uframe (b = {n.b_frame:.1f} mm)", f"{n.u_frame:.3f} W/(m²·K)"))
+            if n.sides:
+                rows.append((f"NFRC edge-of-glass U-factor Uedge ({n.sides} × {n.edge:g} mm)",
+                             f"{n.u_edge:.3f} W/(m²·K)"))
+        if n is not None and n.error:
+            rows.append(("NFRC U-factors", n.error))
     rows.append(("Estimated discretisation error", f"{res.error_estimate:.2%}"))
     rows.append(("Heat balance error", f"{res.imbalance:.2e}"))
     rows.append(("Mesh", f"{res.mesh.n_nodes} nodes, {res.mesh.n_elements} elements"))
@@ -92,7 +104,11 @@ def report_figures(project, res):
     for name in dict.fromkeys(a.bc for a in project.assignments):
         bc = project.boundary_conditions[name]
         r = res.boundaries.get(name)
-        desc = {"robin": f"θ={bc.temperature:g} °C, R={bc.resistance:g} m²K/W",
+        robin = f"θ={bc.temperature:g} °C, R={bc.resistance:g} m²K/W"
+        if bc.kind == "robin" and bc.nonlinear:
+            conv = "natural convection" if bc.convection == "natural" else f"hc={bc.h:.2f} W/m²K"
+            robin = f"θ={bc.temperature:g} °C, {conv}" + (" + radiation" if bc.radiation else "")
+        desc = {"robin": robin,
                 "temperature": f"θ={bc.temperature:g} °C fixed",
                 "flux": f"q={bc.heat_flux:g} W/m²", "adiabatic": "adiabatic"}[bc.kind]
         brows.append([name, desc + (f"  ·  Q={r.heat_flow:.3f} W/m" if r else "")])

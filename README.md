@@ -29,6 +29,9 @@ with temperature, isotherm, heat-flux and infrared-style plots and a PDF report.
 - **Validated**: matches EN ISO 10211 Annex C case 2 at all nine reference points within
   0.1 K and the reference heat flow of 9.5 W/m. Run it yourself from *Help → Run ISO 10211
   validation* or `blixo validate`.
+- **Two calculation standards**: DIN EN ISO 10077-2 (default) and **NFRC 100** (the ISO 15099 /
+  THERM method) for the North American market, chosen per project. See
+  [Calculation standards](#calculation-standards).
 - **Open**: plain JSON project files (`.blx`), a command line for batch work and a Python API.
 
 ## Workflow
@@ -101,6 +104,39 @@ colour), boundary conditions (temperature, surface resistance) and the pictures 
 (logo, watermark) from your own .flt files and saves them as Blixo templates. A .flt file in a template folder, or one picked with **Browse…**, also works
 directly. **File → Template folders…** adds a shared folder (for example an office network drive) whose
 templates are always listed.
+
+## Calculation standards
+
+**Tools → Calculation standard** (or the Calculation settings) chooses the standard for the project. The
+status bar shows the current one and it is saved in the .blx file.
+
+| | DIN EN ISO 10077-2 (default) | NFRC 100 (ISO 15099 / THERM method) |
+|---|---|---|
+| Temperatures | from the conditions you assign (usually 20 °C / 0 °C) | 21 °C inside, −18 °C outside |
+| Surfaces | combined resistances Rsi 0.13 / 0.20, Rse 0.04 | convective film coefficient + radiation, per surface |
+| Exterior | Rse 0.04 | hc 26 W/m²K (5.5 m/s wind) + radiation to −18 °C |
+| Interior frame | Rsi 0.13, 0.20 in corners | hc 3.29 aluminium, 3.12 thermally improved, 3.00 thermally broken, 2.44 wood/vinyl, + radiation |
+| Interior glazing | Rsi 0.13 | ISO 15099 natural convection on a 1 m surface + radiation |
+| Air cavities | EN ISO 10077-2 simplified method (ΔT 10 K, Tm 10 °C) | ISO 15099 Nusselt correlations with each cavity's own ΔT and mean temperature from the temperature field |
+| Glazing | insulation panel λ 0.035 in place of the glazing | the real glazing (glass, spacer, gas fill as an equivalent solid) |
+| Frame result | Uf = (Φ/ΔT − Up·bp)/bf | **Uframe** = Φframe/(ΔT·bframe) over the interior frame surface up to the sight line |
+| Glazing result | – | **Uedge** = Φedge/(ΔT·63.5 mm) over the 63.5 mm (2.5 in) of glazing next to the sight line |
+
+Switching to NFRC adds the NFRC 100 boundary conditions to the Boundary tab (nothing is reassigned, so
+assign them to the interior and exterior sides); the template **Window frames (NFRC 100)** starts a
+project with them. Radiation is linearised per surface from the surface temperature and the emissivity
+of the material at the surface, so it is recalculated until the temperatures settle. Blixo finds the
+sight line itself: the interior surface is frame up to where it meets the glazing materials (the
+"Glazing" category, or the materials chosen in the project's NFRC settings), and a mullion or meeting
+rail gets an edge-of-glass band on each side. The glazing must reach at least 63.5 mm past the sight
+line. The **U-value…** tool has the types *Uframe* and *Uedge*, and the results, the report and
+`blixo solve` (with `--standard nfrc100` to override the file) list both.
+
+Blixo follows the NFRC 100 method but is not NFRC-accredited software; certified ratings still need
+THERM/WINDOW and an accredited simulator. Two simplifications to know: radiation goes to black
+surroundings at the air temperature (THERM uses a gray-body enclosure model with view factors, so deep
+recesses lose slightly more heat in Blixo), and the centre-of-glass U-factor and the total product
+U-factor are not calculated yet.
 
 ## Install
 

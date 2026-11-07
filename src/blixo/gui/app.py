@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QSettings, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QIcon, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (QApplication, QDialog, QDockWidget, QFileDialog, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QSlider,
                                QStackedWidget, QTabBar, QTabWidget, QToolBar, QToolButton, QVBoxLayout,
@@ -363,6 +363,13 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         act(m, "check", "Check model", self.check_model, None, "check")
         act(m, "settings", "Calculation settings…", self.edit_settings, None, "settings")
+        from ..standards import STANDARDS
+        sm = m.addMenu("Calculation standard")
+        self.standard_group = QActionGroup(self)
+        self.standard_group.setExclusive(True)
+        for key, text in STANDARDS.items():
+            a = act(sm, f"standard_{key}", text, lambda k=key: self.set_standard(k), checkable=True)
+            self.standard_group.addAction(a)
 
         m = mb.addMenu("&Results")
         act(m, "calculate", "Calculate", self.calculate, "F5", "calculate")
@@ -432,7 +439,9 @@ class MainWindow(QMainWindow):
         self.zoom_slider.setRange(0, 1000)
         self.zoom_slider.setFixedWidth(140)
         self.zoom_slider.valueChanged.connect(self._zoom_slider_moved)
-        for w in (self.status_xy, self.progress, self.zoom_label, self.zoom_slider):
+        self.standard_label = QLabel()
+        self.standard_label.setToolTip("Calculation standard (Tools > Calculation standard)")
+        for w in (self.standard_label, self.status_xy, self.progress, self.zoom_label, self.zoom_slider):
             self.statusBar().addPermanentWidget(w)
 
     def _reset_layout(self):
@@ -830,7 +839,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _model_part(d):
         return {k: d.get(k) for k in ("regions", "assignments", "materials", "boundary_conditions", "mesh",
-                                      "delta_t", "psi_references")}
+                                      "delta_t", "psi_references", "standard")}
 
     def _restore(self, state):
         sel = self.canvas.selected
@@ -868,7 +877,29 @@ class MainWindow(QMainWindow):
         self.canvas.refresh()
         self._on_edit(what)
 
+    def set_standard(self, key):
+        """Calculate according to DIN EN ISO 10077-2 or NFRC 100. NFRC adds its boundary conditions."""
+        from ..standards import NFRC100, apply_standard, label
+        if self.project.standard == key:
+            self._set_title()
+            return
+        apply_standard(self.project, key)
+        for c in (self.canvas, self.import_canvas):
+            c.side_bc = {"Interior": None, "Exterior": None}
+            c.default_side_bcs()
+        self.commit("Calculation standard")
+        msg = f"Calculation standard: {label(key)}."
+        if key == NFRC100:
+            msg += " The NFRC 100 boundary conditions are in the Boundary tab (21 °C inside, −18 °C outside)."
+        self.statusBar().showMessage(msg, 10000)
+
     def _set_title(self):
+        std = getattr(self, "actions", {}).get(f"standard_{self.project.standard}")
+        if std is not None and not std.isChecked():
+            std.setChecked(True)
+        if hasattr(self, "standard_label"):
+            from ..standards import label
+            self.standard_label.setText(label(self.project.standard))
         name = Path(self.path).stem if self.path else (self.project.name or "Untitled")
         self.doc_tabs.setTabText(0, name + (" *" if self.dirty else ""))
         self.setWindowTitle(f"Blixo {__version__} — {name}{' *' if self.dirty else ''}")

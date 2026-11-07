@@ -52,6 +52,18 @@ class BoundaryCondition:
     heat_flux: float = 0.0  # W/m2, positive into the section
     color: str = "#d04040"
     description: str = ""
+    # NFRC 100 / ISO 15099 surface model (robin only). With radiation=True the resistance is the
+    # convective part only and a linearised radiation exchange with black surroundings at
+    # `temperature` is added, using the emissivity of the material at the surface.
+    radiation: bool = False
+    # "fixed": convection from `resistance`; "natural": indoor natural convection on a vertical
+    # surface of height `height` (ISO 15099 8.3.2.2), recalculated from the surface temperature.
+    convection: str = "fixed"
+    height: float = 1.0  # m, for natural convection
+
+    @property
+    def nonlinear(self) -> bool:
+        return self.kind == "robin" and (self.radiation or self.convection == "natural")
 
     @property
     def h(self) -> float:
@@ -127,6 +139,11 @@ class Project:
     reports: list = field(default_factory=list)
     # Frame U-value (EN ISO 10077-2): {"materials": [...], "panel": name or ""}
     frame: dict = field(default_factory=dict)
+    # Calculation standard: "iso10077" (DIN EN ISO 10077-2, default) or "nfrc100" (NFRC 100 / ISO 15099).
+    # It decides the air cavity model; see standards.py.
+    standard: str = "iso10077"
+    # NFRC U-factor settings: {"glazing": [material, ...], "edge": 63.5, "sight_lines": [mm, ...]}
+    nfrc: dict = field(default_factory=dict)
 
     # ---- convenience -------------------------------------------------
     def add_material(self, m: Material) -> Material:
@@ -172,6 +189,8 @@ class Project:
             "master": self.master,
             "reports": self.reports,
             "frame": self.frame,
+            "standard": self.standard,
+            "nfrc": self.nfrc,
         }
 
     @classmethod
@@ -195,6 +214,8 @@ class Project:
         p.master = d.get("master", {}) or {}
         p.reports = d.get("reports", []) or []
         p.frame = d.get("frame", {}) or {}
+        p.standard = d.get("standard") or "iso10077"
+        p.nfrc = d.get("nfrc", {}) or {}
         return p
 
     def save(self, path) -> None:
