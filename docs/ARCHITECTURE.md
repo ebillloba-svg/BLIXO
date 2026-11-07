@@ -7,7 +7,10 @@ desktop app, the command line and scripts.
 src/blixo/
   model.py        Project, Material, BoundaryCondition, Region, BCAssignment (JSON .blx)
   library.py      built-in generic materials and boundary conditions
-  cavity.py       equivalent conductivity of unventilated / slightly ventilated cavities
+  cavity.py       cavity conductivity (EN ISO 10077-2 and ISO 15099), air properties, NFRC surface h
+  standards.py    calculation standards (DIN EN ISO 10077-2, NFRC 100) and the NFRC boundary conditions
+  frame.py        Uf / Um / Ut / Utj / U / Up (EN ISO 10077-2, EN ISO 12631) and the U-value tool types
+  nfrc.py         NFRC 100 frame and edge-of-glass U-factors from the interior surface heat flow
   geometry.py     region clipping (later regions on top), PSLG noding, outer boundary pieces
   mesh.py         conforming Delaunay mesher, quality refinement, adaptive refinement
   solver.py       P1 finite elements, Robin / Dirichlet / flux conditions, ZZ error estimator
@@ -35,6 +38,10 @@ src/blixo/
 4. **Adapt**: a Zienkiewicz-Zhu flux recovery per region estimates the error per element.
    Elements holding half of the error are refined (Dörfler marking) until the heat flow
    changes by less than the tolerance (0.1% by default) and the estimated error is below 5%.
+   Conditions with radiation or natural convection (NFRC 100) get a coefficient per edge that
+   depends on the surface temperature; each pass repeats the solve until the temperatures change
+   by less than 10⁻⁵ K. With NFRC 100 the cavity conductivities follow each cavity's ΔT and mean
+   temperature, updated between passes like the cavity heat-flow directions.
 5. **Post-process**: heat flow through each edge is integrated consistently with the
    discrete system, so the heat balance closes to machine precision.
 
@@ -45,6 +52,8 @@ src/blixo/
 - Linear thermal transmittance: `ψ = L2D − Σ Uᵢ·lᵢ` (references entered in the ψ panel,
   with a layer-based U-value calculator).
 - Temperature factor: `fRsi = (θsi,min − θe) / (θi − θe)`.
+- NFRC 100: `Uframe = Φframe / (ΔT · bframe)`, `Uedge = Φedge / (ΔT · 63.5 mm)`, with the heat flows
+  taken over the interior surface up to the sight line and over the 63.5 mm band beyond it.
 
 ## Windows installer
 

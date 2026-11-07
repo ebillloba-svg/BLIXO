@@ -338,6 +338,10 @@ class ModelCanvas(SheetCanvas):
         live = [b for b in bcs.values() if b.kind != "adiabatic"]
         warm = [b for b in live if b.kind == "robin" and b.temperature >= 10]
         cold = [b for b in live if b.kind == "robin" and b.temperature < 10]
+        if getattr(self.project, "standard", "") == "nfrc100":
+            # NFRC 100: the NFRC conditions first (the aluminium frame inside, the NFRC exterior)
+            warm = [b for b in warm if b.name.startswith("NFRC")] or warm
+            cold = [b for b in cold if b.name.startswith("NFRC")] or cold
         if self.side_bc.get("Interior") not in bcs:
             pick = (warm or sorted(live, key=lambda b: -b.temperature) or [None])[0]
             self.side_bc["Interior"] = pick.name if pick else None
