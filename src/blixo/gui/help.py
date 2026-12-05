@@ -1,0 +1,369 @@
+"""Getting-started guide shown when Blixo starts, and the interface size setting."""
+from __future__ import annotations
+
+import os
+
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtWidgets import (QCheckBox, QDialog, QHBoxLayout, QListWidget, QPushButton, QTextBrowser,
+                               QVBoxLayout)
+
+from .. import __version__
+
+# interface size (Qt scale factor); applied when the application starts
+UI_SCALES = (0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15, 1.3)
+DEFAULT_UI_SCALE = 0.7
+
+
+def _settings() -> QSettings:
+    return QSettings("Blixo", "Blixo")
+
+
+def ui_scale() -> float:
+    try:
+        v = float(_settings().value("ui_scale", DEFAULT_UI_SCALE))
+    except (TypeError, ValueError):
+        v = DEFAULT_UI_SCALE
+    return min(max(v, 0.4), 2.0)
+
+
+def set_ui_scale(v: float):
+    _settings().setValue("ui_scale", float(v))
+
+
+def apply_ui_scale():
+    """Set Qt's scale factor before the QApplication is created (QT_SCALE_FACTOR set by the user wins)."""
+    if "QT_SCALE_FACTOR" not in os.environ:
+        os.environ["QT_SCALE_FACTOR"] = f"{ui_scale():g}"
+
+
+def show_at_startup() -> bool:
+    return str(_settings().value("show_guide", "true")).lower() in ("true", "1")
+
+
+_CSS = """
+<style>
+body { font-family: 'Segoe UI', sans-serif; color: #1f2937; }
+h2 { color: #2563c9; margin-bottom: 4px; }
+h3 { color: #1f2937; margin-top: 14px; margin-bottom: 2px; }
+td, th { padding: 3px 8px; border-bottom: 1px solid #d5dae2; vertical-align: top; }
+th { background: #eef1f5; text-align: left; }
+.note { background: #eef4fd; border-left: 3px solid #2563c9; padding: 6px 10px; }
+kbd { background: #eef1f5; border: 1px solid #c3cad5; padding: 0 4px; }
+</style>
+"""
+
+TOPICS: list[tuple[str, str]] = [
+    ("Welcome", f"""
+<h2>Welcome to Blixo {__version__}</h2>
+<p>Blixo is a 2D thermal bridge and heat transfer program for building details such as window frames,
+curtain wall sections, wall junctions and balcony slabs. It calculates the temperature field and the heat
+flow with the finite element method and gives you:</p>
+<ul>
+<li>Frame U-values <b>Uf</b> (EN ISO 10077-2), mullion, transom and joint values, panel U-values</li>
+<li><b>NFRC 100</b> frame and edge-of-glass U-factors (Uframe, Uedge) with the ISO 15099 / THERM method</li>
+<li>U-values, linear thermal transmittance <b>ψ</b>, L2D, temperature factor <b>fRsi</b>, minimum surface temperature</li>
+<li>Temperature, isotherm, heat flux, infrared and mesh pictures</li>
+<li>Printable report pages for each detail, and a complete <b>window thermal report</b> (overall Uw to
+EN ISO 10077-1 or total product Ut to NFRC 100) with your letterhead, glass data sheets, elevation,
+calculation sheet and improvement recommendations</li>
+</ul>
+<h3>The screen</h3>
+<table>
+<tr><th>Area</th><th>What it is for</th></tr>
+<tr><td>Left: Library</td><td>Tabs Layers, Materials, Boundary, Components, Style, Documents, with Properties below</td></tr>
+<tr><td>Middle: drawing</td><td>Sheets <b>Import · Model · Master-Report · Report 1 · 2 · 3 · +</b> at the bottom</td></tr>
+<tr><td>Right: Toolbox</td><td>Drawing and report tools; it changes with the sheet</td></tr>
+<tr><td>Status bar</td><td>Cursor position, snap, and the calculation standard of the project</td></tr>
+</table>
+<p class="note">Pick a topic on the left to read the procedures. You can open this guide again at any time from
+<b>Help → Getting started guide</b> (<kbd>F1</kbd>). The interface size is under <b>View → Interface size</b>.</p>
+"""),
+    ("Quick start: frame U-value", """
+<h2>Quick start: calculate a frame U-value (Uf)</h2>
+<ol>
+<li><b>File → Import DXF</b> (<kbd>Ctrl+I</kbd>). Pick the DXF of the section and a <b>Template</b>
+(Normal, your own, or a Flixo .flt template). Units are read from the drawing.</li>
+<li>On the <b>Import</b> sheet hide layers you don't need (Layers tab), then press <b>DXF Conversion</b>.
+Every closed area becomes a domain; chambers inside the profile become <i>Unventilated air cavity</i>.</li>
+<li><b>Assign Properties</b> (<kbd>M</kbd>): pick a material in the Materials list and click the domains.
+Double-click a database material to add it to the project.</li>
+<li><b>Boundary Condition</b> (<kbd>B</kbd>): click the start and end point of the <b>inner</b> side on the
+border, then the start and end point of the <b>outer</b> side. Edges without a condition are adiabatic.</li>
+<li><b>Calculate</b> (<kbd>F5</kbd>). The Calculation window shows the progress and the protocol.</li>
+<li><b>Go to the report</b> (<kbd>F6</kbd>). Report 3 shows Uf = (Φ/ΔT − Up·bp)/bf with bf and bp drawn.
+Use the <b>U-value…</b> tool to change the type (Uf, Um, Ut, Utj, U, Up), the panel and the frame width.</li>
+<li><b>File → Save</b> (.blx). Keep this file: the window report imports it.</li>
+</ol>
+<p class="note">Check your model first with <b>Tools → Check model</b>. Problems such as undefined
+materials or missing boundary conditions are listed with the reason.</p>
+"""),
+    ("Drawing and editing", """
+<h2>Drawing and editing</h2>
+<table>
+<tr><th>Tool</th><th>Key</th><th>Use</th></tr>
+<tr><td>Select</td><td>S</td><td>Select, move and edit corners</td></tr>
+<tr><td>Polygon domain</td><td>P</td><td>Click the corners; type <kbd>x,y</kbd> or <kbd>@dx,dy</kbd> for exact points</td></tr>
+<tr><td>Rectangular domain</td><td>R</td><td>Two corners</td></tr>
+<tr><td>Elliptical domain</td><td>E</td><td>Bounding box</td></tr>
+<tr><td>Fill closed area</td><td>A</td><td>Fills a closed area of lines with a domain</td></tr>
+<tr><td>Assign Properties</td><td>M</td><td>Click domains to give them the current material</td></tr>
+<tr><td>Air cavity</td><td>C</td><td>Mark a domain as an air cavity</td></tr>
+<tr><td>Erase</td><td>X</td><td>Delete domains</td></tr>
+<tr><td>Measure distance</td><td>D</td><td>Measure between two points</td></tr>
+<tr><td>Boundary condition</td><td>B</td><td>Assign surface conditions along the border</td></tr>
+</table>
+<h3>Navigation</h3>
+<p>Mouse wheel zooms around the cursor, the pressed wheel pans, double-clicking the wheel (or <kbd>F</kbd>)
+zooms to fit. <b>Arrange</b> has bring to front / send to back, mirror, rotate 90° and duplicate
+(<kbd>Ctrl+D</kbd>). Undo / redo with <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>.</p>
+<h3>Files</h3>
+<ul>
+<li><b>.blx</b>: Blixo project (plain JSON)</li>
+<li><b>.flx</b>: Flixo projects open directly (geometry, materials, cavities, boundary conditions, bf/bp); Blixo then calculates them itself</li>
+<li><b>.dxf</b>: import with <b>File → Import DXF</b>, export with <b>File → Export DXF for Flixo or CAD…</b></li>
+<li><b>.flt</b>: <b>File → Import Flixo templates</b> reads materials, boundary conditions and report pictures</li>
+<li><b>.bwr</b>: window thermal report</li>
+</ul>
+"""),
+    ("Materials and cavities", """
+<h2>Materials and air cavities</h2>
+<p>The Materials tab lists the project materials above the material database (about 70 generic materials:
+concrete, masonry, insulation, timber, metals, plastics, polyamide, seals, glazing). Double-click a database
+entry to add it, or create your own with conductivity λ, emissivity ε and colour. Anisotropic materials
+have separate λx and λy.</p>
+<h3>Air cavities</h3>
+<ul>
+<li><b>EN ISO 10077-2</b>: unventilated and slightly ventilated cavities get an equivalent conductivity
+from the simplified method (ΔT 10 K, Tm 10 °C). The thickness d is taken along each cavity's own heat
+flow direction, found from the temperature field.</li>
+<li><b>NFRC 100</b>: ISO 15099 Nusselt correlations, using each cavity's own ΔT and mean temperature.</li>
+</ul>
+<p class="note">Use the frame materials of your system supplier where you have them (for example the
+polyamide grade of the thermal break). The result is only as good as the λ values.</p>
+"""),
+    ("Boundary conditions", """
+<h2>Boundary conditions</h2>
+<p>Choose the condition in the Boundary tab (or in the box next to the cursor), then use the
+<b>Boundary condition</b> tool (<kbd>B</kbd>): inner side start and end point, outer side start and end
+point. Right-click reverses the direction, <kbd>Tab</kbd> switches between inner and outer side, <kbd>Esc</kbd>
+cancels. The cursor snaps to corners, material interfaces and edge midpoints.</p>
+<table>
+<tr><th>Preset</th><th>Values</th></tr>
+<tr><td>EN ISO 10077-2 interior</td><td>20 °C, Rsi 0.13 (0.20 in corners and along the frame's inner side)</td></tr>
+<tr><td>EN ISO 10077-2 exterior</td><td>0 °C, Rse 0.04</td></tr>
+<tr><td>EN ISO 6946 / 13788</td><td>Wall and condensation presets</td></tr>
+<tr><td>NFRC 100</td><td>21 °C inside / −18 °C outside, film coefficients plus radiation per surface</td></tr>
+<tr><td>Others</td><td>Fixed temperature, fixed heat flux, adiabatic</td></tr>
+</table>
+<p>A boundary condition can carry a <b>U-value tag</b> so that U and ψ are reported for that part of the
+border with its projected length.</p>
+"""),
+    ("Calculation standards", """
+<h2>Calculation standards: EN ISO 10077-2 and NFRC 100</h2>
+<p>Choose per project in <b>Tools → Calculation standard</b>. The status bar shows the current one.</p>
+<table>
+<tr><th></th><th>DIN EN ISO 10077-2</th><th>NFRC 100 (ISO 15099 / THERM method)</th></tr>
+<tr><td>Temperatures</td><td>usually 20 °C / 0 °C</td><td>21 °C / −18 °C</td></tr>
+<tr><td>Surfaces</td><td>Rsi 0.13 / 0.20, Rse 0.04</td><td>convective film + radiation per surface</td></tr>
+<tr><td>Glazing</td><td>insulation panel λ 0.035</td><td>the real glazing (glass, spacer, gas as equivalent solid)</td></tr>
+<tr><td>Frame result</td><td>Uf = (Φ/ΔT − Up·bp)/bf</td><td>Uframe up to the sight line</td></tr>
+<tr><td>Glazing result</td><td>–</td><td>Uedge over 63.5 mm of glazing next to the sight line</td></tr>
+</table>
+<h3>NFRC 100 procedure</h3>
+<ol>
+<li>Start from <b>File → New from template → Window frames (NFRC 100)</b>, or switch an existing project
+in <b>Tools → Calculation standard → NFRC 100</b> and assign the NFRC boundary conditions.</li>
+<li>Model the real glazing, at least 63.5 mm past the sight line. Give glass and spacer materials of the
+"Glazing" category so Blixo finds the sight line.</li>
+<li>Calculate. The <b>U-value…</b> tool has the types <i>Uframe</i> and <i>Uedge</i>.</li>
+<li>Save; the window report uses Uframe, Uedge and the frame width from this file.</li>
+</ol>
+<p class="note">Blixo follows the NFRC 100 method but is not NFRC-accredited software. Certified ratings
+still need an accredited simulator.</p>
+"""),
+    ("Results and reports", """
+<h2>Results and report pages</h2>
+<p>After <b>Calculate</b> (<kbd>F5</kbd>) the results are: heat flow per boundary, U-values (total and
+projected), L2D, ψ, fRsi, θsi,min, the error estimate and the heat balance. <b>Results → Result viewer</b>
+shows temperature, isotherms, heat flux, infrared, fRsi and mesh, with the temperature under the mouse.</p>
+<h3>Report pages</h3>
+<ul>
+<li><b>Report 1</b>: materials with the materials table. <b>Report 2</b>: isotherms and temperatures with
+the colour scale. <b>Report 3</b>: the frame U-value with bf and bp.</li>
+<li><b>Insert → Report object</b> or the Toolbox adds result pictures, values (U, Φ, ψ, fRsi, θsi,min),
+tables, text, lines, shapes and images (logos). <b>+</b> adds a page; double-click a tab to rename it.</li>
+<li><b>Master-Report</b>: logo, company name and footer shown under every page. <b>File → Save as
+template</b> keeps it with your materials and boundary conditions.</li>
+<li><b>File → Print</b> (<kbd>Ctrl+P</kbd>) prints or saves a PDF. <b>File → Export calculation protocol</b>
+writes the numbers; <b>Export temperatures (CSV)</b> the field.</li>
+</ul>
+"""),
+    ("Window thermal report", """
+<h2>Window thermal report (EN ISO 10077-1 Uw or NFRC 100 Ut)</h2>
+<p>The overall U-value of a window or door from the frame sections you calculated in Blixo, the glass and
+the spacer, as a complete PDF report. Open it with <b>File → Window thermal report</b> (<kbd>Ctrl+W</kbd>).
+It is saved as a <b>.bwr</b> file.</p>
+<h3>Procedure</h3>
+<ol>
+<li><b>Calculate each frame section in Blixo first</b> (head, sill, jambs, mullion, interlock…) and save
+each as a .blx. For EN ISO use the U-value (Uf) settings in the file; for NFRC calculate the file with the
+NFRC 100 standard and the real glazing.</li>
+<li><b>Report</b> page: choose the standard, type the title, project, client, prepared by, date and
+reference, and add the cover logos, the letterhead picture (drawn on every page) and backgrounds.</li>
+<li><b>Glass types</b>: name, make-up, thickness, Ug (EN 673) or Ucog (NFRC), SHGC, VT, and attach the
+supplier data sheet (PDF or picture).</li>
+<li><b>Window types</b> (Windows → Add): size, column widths and row heights, opening type of each pane
+(or your own elevation picture), glass type and <b>spacer</b>.</li>
+<li><b>Frame sections</b>: add a row per section, set its position in the window and choose its Blixo
+file. Press <b>Import / recalculate</b>: Blixo calculates each file and takes over Uf and bf (or Uframe,
+Uedge and bf). Lengths and areas follow from the elevation; you can type your CAD areas instead.</li>
+<li>Check the live result, the <b>Recommendations</b>, then <b>File → Preview</b> and <b>Export PDF</b>.</li>
+</ol>
+<h3>Formulas</h3>
+<p><b>EN ISO 10077-1</b>: Uw = (Σ Ag·Ug + Σ Af·Uf + Σ lg·ψg) / (Ag + Af)</p>
+<p><b>NFRC 100</b>: Ut = (Σ Af·Uframe + Ae·Uedge + Acog·Ucog) / Apf, edge band 63.5 mm; also shown in
+Btu/h·ft²·°F.</p>
+<h3>Report contents</h3>
+<p>Cover, glass specs with the data sheets, then for each window type a title page, the calculation sheet
+(elevation, frame table, glass, glass edge, overall result) and the Blixo pages of each section, and at the
+end the recommendations.</p>
+"""),
+    ("Spacer (ψ) selection", """
+<h2>Spacer selection (ψg)</h2>
+<p>In the window type choose the spacer material, the frame type and the glazing type. Blixo takes ψg from
+the EN ISO 10077-1 tables:</p>
+<table>
+<tr><th>Frame type</th><th>Aluminium / steel<br>uncoated · low-e</th><th>Warm edge<br>uncoated · low-e</th></tr>
+<tr><td>Wood or PVC</td><td>0.06 · 0.08</td><td>0.05 · 0.06</td></tr>
+<tr><td>Metal with thermal break</td><td>0.08 · 0.11</td><td>0.06 · 0.08</td></tr>
+<tr><td>Metal without thermal break</td><td>0.02 · 0.05</td><td>0.01 · 0.04</td></tr>
+</table>
+<p>Choose <b>Manual ψ</b> to type the value from the spacer manufacturer's certificate (for example a
+ψ of 0.035 from a warm-edge data sheet, or your own calculation). For NFRC you can also take the edge
+value from the Blixo sections (Uedge) instead of the spacer.</p>
+"""),
+    ("Recommendations", """
+<h2>Improvement recommendations</h2>
+<p>At the end of the report Blixo proposes how to lower the calculated U-value, each with the estimated new
+value:</p>
+<ul>
+<li>Better performance glass (lower Ug: low-e coating, argon or krypton, triple glazing)</li>
+<li>Warm edge spacer instead of aluminium</li>
+<li>Less frame and more glass (slimmer sections, fewer divisions)</li>
+<li>More efficient thermal break: longer or better polyamide strips, foam-filled chambers</li>
+</ul>
+<h3>Editing</h3>
+<ul>
+<li>Edit any text; your edits are kept when you generate the recommendations again.</li>
+<li>Untick <b>Keep in the report</b> to leave one out, or press <b>Remove</b>.</li>
+<li><b>Add your own comment</b> adds a free text recommendation.</li>
+<li><b>Generate again from the results</b> refreshes the estimates after you change the window.</li>
+</ul>
+"""),
+    ("Shortcuts and command line", """
+<h2>Keyboard shortcuts</h2>
+<table>
+<tr><th>Key</th><th>Action</th></tr>
+<tr><td>Ctrl+N / Ctrl+O / Ctrl+S</td><td>New / open / save</td></tr>
+<tr><td>Ctrl+I</td><td>Import DXF</td></tr>
+<tr><td>Ctrl+W</td><td>Window thermal report</td></tr>
+<tr><td>Ctrl+P</td><td>Print / PDF</td></tr>
+<tr><td>F5 / F6</td><td>Calculate / go to the report</td></tr>
+<tr><td>F</td><td>Zoom to fit</td></tr>
+<tr><td>S P R E A M C X D B</td><td>Drawing tools (see Drawing and editing)</td></tr>
+<tr><td>Ctrl+D, Ctrl+R</td><td>Duplicate, rotate 90°</td></tr>
+<tr><td>Esc</td><td>Clear selection / back to Select</td></tr>
+<tr><td>F1</td><td>This guide</td></tr>
+</table>
+<h2>Command line</h2>
+<table>
+<tr><td><kbd>blixo solve detail.blx --report detail.pdf</kbd></td><td>Calculate a detail</td></tr>
+<tr><td><kbd>blixo solve detail.blx --standard nfrc100</kbd></td><td>Calculate with NFRC 100</td></tr>
+<tr><td><kbd>blixo window-report project.bwr -o report.pdf</kbd></td><td>Window report PDF</td></tr>
+<tr><td><kbd>blixo validate</kbd></td><td>EN ISO 10211 validation</td></tr>
+</table>
+<h3>Validation</h3>
+<p><b>Results → Run ISO 10211 validation</b> checks the solver against EN ISO 10211 case 2 (nine reference
+temperatures within 0.1 K, heat flow 9.5 W/m).</p>
+"""),
+]
+
+
+class HelpDialog(QDialog):
+    def __init__(self, parent=None, topic: int = 0):
+        super().__init__(parent)
+        self.setWindowTitle("Blixo – Getting started guide")
+        self.resize(980, 680)
+        self.topics = QListWidget()
+        self.topics.setMaximumWidth(230)
+        self.topics.addItems([t for t, _ in TOPICS])
+        self.view = QTextBrowser()
+        self.view.setOpenExternalLinks(True)
+        self.topics.currentRowChanged.connect(self._show)
+        body = QHBoxLayout()
+        body.addWidget(self.topics)
+        body.addWidget(self.view, 1)
+        self.startup = QCheckBox("Show this guide when Blixo starts")
+        self.startup.setChecked(show_at_startup())
+        self.startup.toggled.connect(lambda v: _settings().setValue("show_guide", "true" if v else "false"))
+        self.prev_btn, self.next_btn = QPushButton("◀ Previous"), QPushButton("Next ▶")
+        self.prev_btn.clicked.connect(lambda: self.topics.setCurrentRow(max(0, self.topics.currentRow() - 1)))
+        self.next_btn.clicked.connect(
+            lambda: self.topics.setCurrentRow(min(len(TOPICS) - 1, self.topics.currentRow() + 1)))
+        close = QPushButton("Close")
+        close.setDefault(True)
+        close.clicked.connect(self.accept)
+        foot = QHBoxLayout()
+        foot.addWidget(self.startup)
+        foot.addStretch(1)
+        foot.addWidget(self.prev_btn)
+        foot.addWidget(self.next_btn)
+        foot.addWidget(close)
+        lay = QVBoxLayout(self)
+        lay.addLayout(body, 1)
+        lay.addLayout(foot)
+        self.topics.setCurrentRow(topic)
+
+    def _show(self, row: int):
+        if 0 <= row < len(TOPICS):
+            self.view.setHtml(_CSS + TOPICS[row][1])
+            self.prev_btn.setEnabled(row > 0)
+            self.next_btn.setEnabled(row < len(TOPICS) - 1)
+
+
+def interface_size_menu(menu, parent):
+    """Fill a menu with the interface sizes; the choice applies after a restart."""
+    from PySide6.QtGui import QAction, QActionGroup
+    from PySide6.QtWidgets import QMessageBox
+    group = QActionGroup(menu)
+    group.setExclusive(True)
+    current = ui_scale()
+    for s in UI_SCALES:
+        a = QAction(f"{round(s * 100)} %" + ("  (default)" if s == DEFAULT_UI_SCALE else ""), menu)
+        a.setCheckable(True)
+        a.setChecked(abs(s - current) < 1e-6)
+        group.addAction(a)
+        menu.addAction(a)
+
+        def choose(_=False, s=s):
+            set_ui_scale(s)
+            r = QMessageBox.question(parent, "Interface size",
+                                     f"The interface size is set to {round(s * 100)} %.\n"
+                                     "It applies when Blixo starts. Restart Blixo now?")
+            if r == QMessageBox.Yes:
+                restart(parent)
+        a.triggered.connect(choose)
+
+
+def restart(window):
+    import sys
+    from PySide6.QtCore import QProcess
+    from PySide6.QtWidgets import QApplication
+    if window is not None and not window.close():
+        return
+    os.environ.pop("QT_SCALE_FACTOR", None)
+    if getattr(sys, "frozen", False):
+        QProcess.startDetached(sys.executable, sys.argv[1:])
+    else:
+        QProcess.startDetached(sys.executable, ["-m", "blixo.gui.app"])
+    QApplication.quit()

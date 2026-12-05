@@ -119,7 +119,13 @@ class MainWindow(QMainWindow):
         rc.insertRequested.connect(self._insert_report_object)
 
         self.set_project(new_project())
-        self.resize(1440, 900)
+        # fill most of the screen whatever the interface size
+        scr = QApplication.primaryScreen()
+        if scr is not None:
+            g = scr.availableGeometry()
+            self.resize(int(g.width() * 0.9), int(g.height() * 0.9))
+        else:
+            self.resize(1440, 900)
         self.set_sheet("Model")
         QTimer.singleShot(0, self._initial_layout)
 
@@ -323,6 +329,9 @@ class MainWindow(QMainWindow):
         m.addAction(self.lib_dock.toggleViewAction())
         m.addAction(self.props_dock.toggleViewAction())
         m.addAction(self.bc_dock.toggleViewAction())
+        m.addSeparator()
+        from .help import interface_size_menu
+        interface_size_menu(m.addMenu("Interface size"), self)
 
         m = mb.addMenu("&Insert")
         tools = (("select", "Select", "S", "select"), ("polygon", "Polygon domain", "P", "polygon"),
@@ -393,6 +402,7 @@ class MainWindow(QMainWindow):
         act(m, "resetlayout", "Reset layout", self._reset_layout)
 
         m = mb.addMenu("&Help")
+        act(m, "guide", "Getting started guide", self.show_guide, "F1", "document")
         act(m, "about", "About Blixo", self.about)
 
         tb1 = QToolBar("Standard")
@@ -1606,6 +1616,10 @@ class MainWindow(QMainWindow):
         lines.append(f"Heat flow: {res.heat_in:.3f} W/m (reference 9.5)  {'✓' if good else '✗'}")
         QMessageBox.information(self, "ISO 10211 validation", ("PASSED\n\n" if ok else "FAILED\n\n") + "\n".join(lines))
 
+    def show_guide(self):
+        from .help import HelpDialog
+        HelpDialog(self).exec()
+
     def about(self):
         QMessageBox.about(self, "About Blixo",
                           f"<h3>Blixo {__version__}</h3><p>Open-source 2D thermal bridge and heat "
@@ -1615,6 +1629,9 @@ class MainWindow(QMainWindow):
 
 
 def run(argv=None) -> int:
+    from .help import apply_ui_scale, show_at_startup
+    if QApplication.instance() is None:
+        apply_ui_scale()
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setApplicationName("Blixo")
     app.setOrganizationName("Blixo")
@@ -1631,4 +1648,10 @@ def run(argv=None) -> int:
             w.import_dxf(args[0])
         else:
             w.file_open(args[0])
+    if show_at_startup():
+        QTimer.singleShot(300, w.show_guide)
     return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(run())

@@ -197,3 +197,18 @@ def test_cli_window_report(tmp_path, capsys):
     wr.save(rep, path)
     assert main(["window-report", str(path)]) == 0
     assert "Uw = 1.75" in capsys.readouterr().out
+
+
+def test_help_guide_and_interface_size(monkeypatch):
+    _app()
+    from blixo.gui import help as h
+    dlg = h.HelpDialog(topic=len(h.TOPICS) - 1)
+    assert dlg.topics.count() == len(h.TOPICS) >= 10
+    assert "blixo window-report" in dlg.view.toPlainText()
+    dlg.topics.setCurrentRow(0)
+    assert not dlg.prev_btn.isEnabled()
+    monkeypatch.delenv("QT_SCALE_FACTOR", raising=False)
+    monkeypatch.setattr(h, "ui_scale", lambda: 0.7)
+    h.apply_ui_scale()
+    assert os.environ["QT_SCALE_FACTOR"] == "0.7"
+    dlg.close()
