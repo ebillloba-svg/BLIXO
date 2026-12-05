@@ -32,6 +32,8 @@ with temperature, isotherm, heat-flux and infrared-style plots and a PDF report.
 - **Two calculation standards**: DIN EN ISO 10077-2 (default) and **NFRC 100** (the ISO 15099 /
   THERM method) for the North American market, chosen per project. See
   [Calculation standards](#calculation-standards).
+- **Window thermal report** (EN ISO 10077-1 Uw or NFRC 100 Ut): the whole window from your Blixo frame
+  details, the glass and the spacer, as a complete PDF report. See [Window thermal report](#window-thermal-report).
 - **Open**: plain JSON project files (`.blx`), a command line for batch work and a Python API.
 
 ## Workflow
@@ -137,6 +139,38 @@ THERM/WINDOW and an accredited simulator. Two simplifications to know: radiation
 surroundings at the air temperature (THERM uses a gray-body enclosure model with view factors, so deep
 recesses lose slightly more heat in Blixo), and the centre-of-glass U-factor and the total product
 U-factor are not calculated yet.
+
+## Window thermal report
+
+**File → Window thermal report** (Ctrl+W) opens the report editor for the overall U-value of windows and
+doors, to **EN ISO 10077-1** (Uw) or **NFRC 100** (Ut, total product U-factor). It is saved as a `.bwr` file.
+
+1. **Report and letterhead**: standard, title, project, client, prepared by, date, reference, the cover
+   logos (left, centre, right), a cover background, a **letterhead** picture drawn under every page (your
+   logos and watermark) and an optional background for the calculation sheets.
+2. **Glass types**: name, make-up, thickness, the centre-of-glass U-value (Ug after EN 673 or Ucog after
+   NFRC 100), SHGC, VT and the supplier's **data sheet** (PDF or picture), which goes into the report under
+   "Glass specs".
+3. **Window types**: name, description, system, width and height, column widths and row heights, and the
+   opening type of each pane (fixed, sliding, casement, door, top hung, tilt & turn) for the elevation, or
+   your own elevation picture. Choose the glass type and the **spacer**: aluminium, steel, warm edge
+   standard, warm edge high performance or a manual ψ. The table values come from EN ISO 10077-1 by frame
+   type (metal with/without thermal break, wood/PVC) and glazing type (low-e or uncoated).
+4. **Frame sections**: each section gets a position in the window (outer frame, head, sill, jambs,
+   vertical members such as mullions and interlocks, horizontal members such as transoms, or another
+   length) and its **Blixo detail file** (.blx, or a Flixo .flx). **Import / recalculate** calculates the
+   files and takes over Uf and bf (EN ISO, from the U-value settings saved in the file) or Uframe, Uedge
+   and bf (NFRC 100, from a section calculated with the NFRC standard and the real glazing). The area is
+   length × bf from the elevation, or type your CAD area; glass area, visible glass perimeter and number of
+   panes can be typed in too. The result updates while you type.
+5. **Recommendations**: Blixo proposes improvements from the results (better glass, warm edge spacer, less
+   frame and more glass, better thermal break / polyamide) with the estimated new U-value of each. Edit
+   the texts, untick the ones to leave out, remove them or add your own comments.
+6. **Preview** and **Export PDF**: cover, glass specs with the data sheets, and per window type a title
+   page, the calculation sheet (elevation, frame sections, glass, edge, overall U-value, and for NFRC the IP
+   value) and the Blixo pages of each section (materials, isotherms, Uf), then the recommendations.
+
+From the command line: `blixo window-report project.bwr -o report.pdf`.
 
 ## Install
 

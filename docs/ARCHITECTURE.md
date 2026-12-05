@@ -11,6 +11,8 @@ src/blixo/
   standards.py    calculation standards (DIN EN ISO 10077-2, NFRC 100) and the NFRC boundary conditions
   frame.py        Uf / Um / Ut / Utj / U / Up (EN ISO 10077-2, EN ISO 12631) and the U-value tool types
   nfrc.py         NFRC 100 frame and edge-of-glass U-factors from the interior surface heat flow
+  window.py       whole-window report (.bwr): Uw (EN ISO 10077-1) / Ut (NFRC 100), spacer ψg tables,
+                  frame sections imported from .blx/.flx, improvement suggestions
   geometry.py     region clipping (later regions on top), PSLG noding, outer boundary pieces
   mesh.py         conforming Delaunay mesher, quality refinement, adaptive refinement
   solver.py       P1 finite elements, Robin / Dirichlet / flux conditions, ZZ error estimator
@@ -21,7 +23,8 @@ src/blixo/
   validation.py   ISO 10211 case 2 and an analytical case
   examples.py     example projects
   cli.py          `blixo solve | validate | gui`
-  gui/            PySide6 desktop application (canvas, dialogs, results, main window)
+  gui/            PySide6 desktop application (canvas, dialogs, results, main window);
+                  window_report.py is the window report editor, window_pdf.py its PDF
 ```
 
 ## Calculation pipeline
@@ -54,6 +57,14 @@ src/blixo/
 - Temperature factor: `fRsi = (θsi,min − θe) / (θi − θe)`.
 - NFRC 100: `Uframe = Φframe / (ΔT · bframe)`, `Uedge = Φedge / (ΔT · 63.5 mm)`, with the heat flows
   taken over the interior surface up to the sight line and over the 63.5 mm band beyond it.
+
+## Window report
+
+- EN ISO 10077-1: `Uw = (Σ Ag·Ug + Σ Af·Uf + Σ lg·ψg) / (Σ Ag + Σ Af)`.
+- NFRC 100: `Ut = (Σ Af·Uframe + Ae·Uedge + Acog·Ucog) / Apf`, `Ae = e·lg − 4e²` per pane with e = 63.5 mm;
+  Uedge is the length-weighted Uedge of the sections, or `Ucog + ψ/e` from the spacer.
+- Frame areas: length of each section's position in the elevation × bf (or an entered CAD area);
+  glass area = window area − frame area; visible glass perimeter from the pane grid.
 
 ## Windows installer
 

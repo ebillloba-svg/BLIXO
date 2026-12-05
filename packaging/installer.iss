@@ -1,8 +1,8 @@
 ; Inno Setup script for the Blixo Windows installer.
-; Build after PyInstaller:  iscc /DAppVersion=0.1.0 packaging\installer.iss
+; Build after PyInstaller:  iscc /DAppVersion=0.2.0 packaging\installer.iss
 
 #ifndef AppVersion
-  #define AppVersion "0.1.0"
+  #define AppVersion "0.2.0"
 #endif
 
 [Setup]
@@ -43,6 +43,10 @@ Root: HKA; Subkey: "Software\Classes\.blx"; ValueType: string; ValueName: ""; Va
 Root: HKA; Subkey: "Software\Classes\Blixo.Project"; ValueType: string; ValueName: ""; ValueData: "Blixo project"; Flags: uninsdeletekey; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\Blixo.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Blixo.exe,0"; Tasks: assoc
 Root: HKA; Subkey: "Software\Classes\Blixo.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Blixo.exe"" ""%1"""; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\.bwr"; ValueType: string; ValueName: ""; ValueData: "Blixo.WindowReport"; Flags: uninsdeletevalue; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\Blixo.WindowReport"; ValueType: string; ValueName: ""; ValueData: "Blixo window report"; Flags: uninsdeletekey; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\Blixo.WindowReport\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Blixo.exe,0"; Tasks: assoc
+Root: HKA; Subkey: "Software\Classes\Blixo.WindowReport\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Blixo.exe"" ""%1"""; Tasks: assoc
 
 [Run]
 Filename: "{app}\Blixo.exe"; Description: "{cm:LaunchProgram,Blixo}"; Flags: nowait postinstall skipifsilent

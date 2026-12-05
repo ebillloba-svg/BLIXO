@@ -19,8 +19,8 @@ class ImportDxfDialog(QFileDialog):
     template list, a Browse button for template files elsewhere, and units."""
 
     def __init__(self, parent=None, directory="", template=DEFAULT_TEMPLATE, projects=False):
-        filt = ("Drawings and projects (*.dxf *.blx *.bsx *.flx);;DXF drawings (*.dxf);;Blixo projects (*.blx *.bsx);;"
-                "Flixo projects (*.flx);;All files (*)") if projects else "DXF drawings (*.dxf);;All files (*)"
+        filt = ("Drawings and projects (*.dxf *.blx *.bsx *.flx *.bwr);;DXF drawings (*.dxf);;Blixo projects (*.blx *.bsx);;"
+                "Flixo projects (*.flx);;Window reports (*.bwr);;All files (*)") if projects else "DXF drawings (*.dxf);;All files (*)"
         super().__init__(parent, "Open" if projects else "Import DXF drawing", directory, filt)
         self.setOption(QFileDialog.DontUseNativeDialog, True)
         self.setFileMode(QFileDialog.ExistingFile)

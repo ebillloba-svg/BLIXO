@@ -288,6 +288,8 @@ class MainWindow(QMainWindow):
         act(m, "templatedir", "Template folders…", self.choose_template_folder)
         act(m, "importflt", "Import Flixo templates (.flt)…", self.import_flt, None, "template")
         m.addSeparator()
+        act(m, "windowreport", "Window thermal report (Uw / NFRC Ut)…", self.window_report, "Ctrl+W", "report")
+        m.addSeparator()
         act(m, "report", "Print…", self.print_document, "Ctrl+P", "report")
         act(m, "protocol", "Export calculation protocol (PDF)…", self.export_report)
         act(m, "exportdxf", "Export DXF for Flixo or CAD…", self.export_dxf)
@@ -360,6 +362,7 @@ class MainWindow(QMainWindow):
         act(m, "convert", "DXF Conversion", self.convert_to_model, None, "convert")
         act(m, "psi", "ψ-value references…", self.edit_psi)
         act(m, "ucalc", "U-value calculator…", self._u_calculator)
+        act(m, "windowreport2", "Window thermal report (Uw / NFRC Ut)…", self.window_report)
         m.addSeparator()
         act(m, "check", "Check model", self.check_model, None, "check")
         act(m, "settings", "Calculation settings…", self.edit_settings, None, "settings")
@@ -927,7 +930,19 @@ class MainWindow(QMainWindow):
         self.set_project(load_template(name if ok else DEFAULT_TEMPLATE))
         self.set_sheet("Model")
 
+    def window_report(self, path=None):
+        """Open the whole-window report editor (EN ISO 10077-1 Uw or NFRC 100 Ut)."""
+        from .window_report import WindowReportWindow
+        std = "nfrc100" if self.project.standard == "nfrc100" else "iso10077"
+        w = WindowReportWindow(None, path=path, standard=std)
+        w.openInBlixo.connect(lambda f: (self.raise_(), self.activateWindow(), self.file_open(f)))
+        self._report_windows = [x for x in getattr(self, "_report_windows", []) if x.isVisible()] + [w]
+        w.show()
+        return w
+
     def file_open(self, path=None):
+        if path and str(path).lower().endswith(".bwr"):
+            return self.window_report(path)
         if not self._confirm_discard():
             return
         template, units = None, "auto"
@@ -1610,7 +1625,7 @@ def run(argv=None) -> int:
         app.setWindowIcon(QIcon(str(icon_path)))
     w = MainWindow()
     w.show()
-    args = [a for a in (argv or sys.argv)[1:] if a.lower().endswith((".blx", ".bsx", ".dxf", ".flx"))]
+    args = [a for a in (argv or sys.argv)[1:] if a.lower().endswith((".blx", ".bsx", ".dxf", ".flx", ".bwr"))]
     if args:
         if args[0].lower().endswith(".dxf"):
             w.import_dxf(args[0])

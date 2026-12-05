@@ -54,6 +54,10 @@ def main(argv=None) -> int:
     v = sub.add_parser("validate", help="Run the ISO 10211 validation cases")
     v.add_argument("--report", help="Write a PDF report of case 2")
     sub.add_parser("gui", help="Start the desktop application")
+    w = sub.add_parser("window-report", help="Calculate a window report (.bwr) and write its PDF")
+    w.add_argument("report", help="Window report file (.bwr)")
+    w.add_argument("-o", "--pdf", help="Write the PDF report here")
+    w.add_argument("--save", action="store_true", help="Save the recalculated section values into the .bwr")
     args = ap.parse_args(argv)
 
     if args.cmd in (None, "gui"):
@@ -81,6 +85,9 @@ def main(argv=None) -> int:
             write_report(project, res, args.report)
         return 0
 
+    if args.cmd == "window-report":
+        return _window_report(args)
+
     if args.cmd == "validate":
         from .validation import ISO10211_CASE2_HEAT_FLOW, ISO10211_CASE2_POINTS, iso10211_case2
         project = iso10211_case2()
@@ -100,4 +107,33 @@ def main(argv=None) -> int:
             write_report(project, res, args.report)
         print("PASSED" if ok else "FAILED")
         return 0 if ok else 1
+    return 0
+
+
+def _window_report(args) -> int:
+    from . import window as wr
+    rep = wr.load(args.report)
+    std = wr.STANDARD_LABELS[rep.get("standard", wr.ISO10077)]
+    print(f"{rep.get('title', '')} – {rep.get('project', '')} ({std})")
+    for w in rep["windows"]:
+        for s, msg in wr.import_sections(rep, w):
+            print(f"  {w.get('name')}: {s.get('name')}: U {wr.fmt(s.get('u_frame'))}, bf {wr.fmt(s.get('bf'), 1)} mm"
+                  + (f"  ({msg})" if msg else ""))
+        r = wr.calculate(rep, w)
+        sym = "Ut" if rep.get("standard") == wr.NFRC100 else "Uw"
+        print(f"  {w.get('name')}: {sym} = {wr.fmt(r['u_window'], 2)} W/(m²K)"
+              + (f" = {wr.fmt(r['u_window_ip'], 2)} Btu/(h·ft²·°F)" if sym == "Ut" else ""))
+        for x in r["warnings"]:
+            print(f"    check: {x}")
+    if args.save:
+        wr.save(rep, args.report)
+    if args.pdf:
+        import os
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        _app = QApplication.instance() or QApplication([])
+        from .gui.window_pdf import write_pdf
+        for e in write_pdf(rep, args.pdf):
+            print(f"  missing pages: {e}")
+        print(f"Wrote {args.pdf}")
     return 0
