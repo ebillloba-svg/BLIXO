@@ -927,6 +927,15 @@ class WindowReportWindow(QMainWindow):
         act("Remove window type", self.remove_window, menu=w)
         tb.addSeparator()
         act("Import / recalculate all sections", lambda: self.import_sections(False), menu=w)
+        hm = self.menuBar().addMenu("&Help")
+        act("Complete procedure (guide)", lambda: self._guide(1), "F1", menu=hm, bar=False)
+        act("Window thermal report help", lambda: self._guide(None), menu=hm, bar=False)
+
+    def _guide(self, topic):
+        from .help import TOPICS, HelpDialog
+        if topic is None:
+            topic = next(i for i, (t, _) in enumerate(TOPICS) if t == "Window thermal report")
+        HelpDialog(self, topic).exec()
 
     # ---------------------------------------------------------------- navigation
     def _fill_nav(self, select=0):

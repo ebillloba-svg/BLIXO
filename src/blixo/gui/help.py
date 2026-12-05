@@ -75,8 +75,107 @@ calculation sheet and improvement recommendations</li>
 <tr><td>Right: Toolbox</td><td>Drawing and report tools; it changes with the sheet</td></tr>
 <tr><td>Status bar</td><td>Cursor position, snap, and the calculation standard of the project</td></tr>
 </table>
+<p class="note"><b>New to Blixo?</b> Read <b>Complete procedure: details to final report</b> (next
+topic): it goes step by step from the DXF of each frame detail to the finished window thermal report PDF.</p>
 <p class="note">Pick a topic on the left to read the procedures. You can open this guide again at any time from
 <b>Help → Getting started guide</b> (<kbd>F1</kbd>). The interface size is under <b>View → Interface size</b>.</p>
+"""),
+    ("Complete procedure: details to final report", """
+<h2>Complete procedure: from the frame details to the final window report</h2>
+<p>This is the whole job in order. Part A is done once for every frame section of the window (head, sill,
+jambs, mullion, transom, interlock…). Part B combines them into the overall U-value and the final PDF.</p>
+
+<h3>Before you start</h3>
+<ul>
+<li>The DXF (or Flixo .flx) of every frame section, cut through the frame with the glass or panel.</li>
+<li>The window elevation: overall width and height, column widths, row heights and opening types.</li>
+<li>The glass data: make-up, Ug (EN 673) or Ucog (NFRC), and the supplier data sheet as PDF or picture.</li>
+<li>The spacer type (aluminium, steel, warm edge) or its ψ value from the manufacturer.</li>
+<li>Your logos and letterhead picture for the report.</li>
+<li>Decide the standard: <b>EN ISO</b> (Uw, EN ISO 10077-1 with sections to EN ISO 10077-2) or
+<b>NFRC 100</b> (Ut, sections with the ISO 15099 method). All sections of one report use the same one.</li>
+</ul>
+
+<h3>Part A – calculate the U-value of each frame detail (repeat for every section)</h3>
+<ol>
+<li><b>Start the project.</b> EN ISO: <b>File → New</b>. NFRC: <b>File → New from template → Window frames
+(NFRC 100)</b>, or <b>Tools → Calculation standard → NFRC 100</b>.</li>
+<li><b>Bring in the drawing.</b> <b>File → Import DXF</b> (<kbd>Ctrl+I</kbd>) and choose the template in the
+same dialog, or <b>File → Open</b> for a Flixo .flx (then go straight to step 6).</li>
+<li><b>Clean up the layers.</b> On the <b>Import</b> sheet hide the layers you don't need (hatches,
+dimensions, text) in the Layers tab.</li>
+<li><b>Convert.</b> Press <b>DXF Conversion</b>. Every closed area becomes a domain and the chambers become
+unventilated air cavities. The Model sheet opens.</li>
+<li><b>Glazing or panel.</b> EN ISO: replace the glass by the insulation panel (λ 0.035) at the glass
+thickness, at least 190 mm long. NFRC: keep the real glazing (glass, spacer, gas) at least 63.5 mm past the
+sight line and give its materials the "Glazing" category.</li>
+<li><b>Materials.</b> <b>Assign Properties</b> (<kbd>M</kbd>): pick aluminium, polyamide, EPDM, glass,
+etc. in the Materials list and click the domains. Check that nothing is left as <i>Undefined material</i>.</li>
+<li><b>Boundary conditions.</b> <b>Boundary condition</b> (<kbd>B</kbd>): inner side start point and end
+point, then outer side start point and end point. EN ISO uses Rsi 0.13 (0.20 in the frame corners) and
+Rse 0.04; NFRC uses the NFRC 100 interior and exterior conditions. Edges without a condition are
+adiabatic (the cut ends).</li>
+<li><b>Check.</b> <b>Tools → Check model</b> and fix what it lists.</li>
+<li><b>Calculate</b> (<kbd>F5</kbd>) and wait until the Calculation window says it is finished.</li>
+<li><b>Read the U-value.</b> <b>Go to the report</b> (<kbd>F6</kbd>). On Report 3 select the U-value object
+and use <b>Edit U-value…</b>: EN ISO type <b>Uf</b> (or Um / Ut / Utj for mullions, transoms and joints),
+the panel side and width, and the frame width bf. NFRC: types <b>Uframe</b> and <b>Uedge</b>. Check that the
+value is plausible.</li>
+<li><b>Report pages of the detail.</b> Report 1 (materials table), Report 2 (isotherms and temperature
+scale) and Report 3 (Uf formula) are filled in automatically. Put your logo on the <b>Master-Report</b>
+once and save it as a template so every detail gets it.</li>
+<li><b>Save</b> the detail as a .blx file, for example <i>W01 sill.blx</i>, in the same folder where the
+window report will be. These pages go into the final report as the section pages.</li>
+</ol>
+
+<h3>Part B – prepare the full window thermal report</h3>
+<ol>
+<li><b>Open the report editor</b>: <b>File → Window thermal report</b> (<kbd>Ctrl+W</kbd>), then
+<b>File → Save</b> it as a .bwr in the folder with the details.</li>
+<li><b>Report and letterhead</b> page: choose <b>EN ISO 10077-1</b> or <b>NFRC 100</b>; fill in the title,
+project, client, prepared by, date and reference; choose the cover logos (left, centre, right), the
+cover background, the <b>letterhead</b> picture shown under every page and the calculation sheet
+background. Keep <i>Add the Blixo pages of each frame section</i> and <i>Add the recommendations</i>
+ticked.</li>
+<li><b>Glass types</b> page: <b>Add glass</b> for each glass; type name, make-up, thickness, U-value, SHGC
+and VT, then <b>Attach data sheet (PDF or picture)…</b>. The data sheets become the "Glass specs" pages.</li>
+<li><b>Add a window type</b>: <b>Windows → Add window type</b>. Type the name (e.g. W01), description and
+system, the width and height, the column widths and row heights, and pick each pane's opening type in
+the panes table (or choose your own elevation picture). Watch the preview.</li>
+<li><b>Glass and spacer</b>: choose the glass type. Choose the spacer (aluminium, steel, warm edge standard,
+warm edge high performance) with the frame type and glazing type, or <b>Manual</b> and type ψ. For NFRC
+choose whether the edge-of-glass value comes from the Blixo sections or from the spacer.</li>
+<li><b>Frame sections</b>: <b>Add section</b> for every detail of Part A. Give each a name, its
+<b>Position</b> (outer frame, head, sill, jambs, vertical member, horizontal member or custom length) and
+<b>Choose Blixo file…</b>. A mullion or interlock with glass on both sides counts both edges.</li>
+<li><b>Import</b>: press <b>Import / recalculate from the files</b>. Blixo calculates every file and fills in
+U, bf (and Uedge for NFRC); the Status column shows OK or the reason for a problem. Lengths and areas follow
+from the elevation. If your CAD gives exact areas, type them in the Area column and in the area
+overrides (glass area, visible glass perimeter, number of panes).</li>
+<li><b>Check the result</b> shown next to the preview: frame area, mean Uf, glass area, edge, and the
+overall <b>Uw</b> (or <b>Ut</b> with the IP value). Compare with your hand calculation if you like.</li>
+<li><b>Recommendations</b>: Blixo writes them from the results with the estimated new U-value. Edit the
+texts, untick <i>Keep in the report</i> for the ones to leave out, <b>Remove</b> them or <b>Add your own
+comment</b>. After changing the window, press <b>Generate again from the results</b> (your edited texts can
+be kept).</li>
+<li><b>More window types</b>: repeat steps 4–9, or <b>Windows → Duplicate window type</b> and change what
+differs. <b>Windows → Import / recalculate all sections</b> refreshes every window after you change a
+detail file.</li>
+<li><b>Preview</b> (<kbd>Ctrl+Shift+P</kbd>) page by page, then <b>Export PDF…</b> (<kbd>Ctrl+P</kbd>).</li>
+</ol>
+
+<h3>What the final PDF contains</h3>
+<ol>
+<li>Cover: title, project and client with your logos</li>
+<li>"Glass specs" divider and the glass data sheets</li>
+<li>For each window type: a title page, the calculation sheet (elevation with dimensions, frame table
+with lengths, widths, areas, U and heat loss per section, glazing table, glass edge with ψ, total and
+the overall Uw / Ut), and the Blixo pages of each section (materials, isotherms, Uf)</li>
+<li>The recommendations to improve the U-value</li>
+</ol>
+<p class="note">Changed a detail later? Open it, recalculate and save it, then in the report press
+<b>Import / recalculate all sections</b> and export the PDF again. The command line does the same in one
+step: <kbd>blixo window-report project.bwr -o report.pdf</kbd>.</p>
 """),
     ("Quick start: frame U-value", """
 <h2>Quick start: calculate a frame U-value (Uf)</h2>
