@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QSettings, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QIcon, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (QApplication, QDialog, QDockWidget, QFileDialog, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QSlider,
                                QStackedWidget, QTabBar, QTabWidget, QToolBar, QToolButton, QVBoxLayout,
@@ -119,7 +119,13 @@ class MainWindow(QMainWindow):
         rc.insertRequested.connect(self._insert_report_object)
 
         self.set_project(new_project())
-        self.resize(1440, 900)
+        # fill most of the screen whatever the interface size
+        scr = QApplication.primaryScreen()
+        if scr is not None:
+            g = scr.availableGeometry()
+            self.resize(int(g.width() * 0.9), int(g.height() * 0.9))
+        else:
+            self.resize(1440, 900)
         self.set_sheet("Model")
         QTimer.singleShot(0, self._initial_layout)
 
@@ -288,6 +294,8 @@ class MainWindow(QMainWindow):
         act(m, "templatedir", "Template folders…", self.choose_template_folder)
         act(m, "importflt", "Import Flixo templates (.flt)…", self.import_flt, None, "template")
         m.addSeparator()
+        act(m, "windowreport", "Window thermal report (Uw / NFRC Ut)…", self.window_report, "Ctrl+W", "report")
+        m.addSeparator()
         act(m, "report", "Print…", self.print_document, "Ctrl+P", "report")
         act(m, "protocol", "Export calculation protocol (PDF)…", self.export_report)
         act(m, "exportdxf", "Export DXF for Flixo or CAD…", self.export_dxf)
@@ -321,6 +329,9 @@ class MainWindow(QMainWindow):
         m.addAction(self.lib_dock.toggleViewAction())
         m.addAction(self.props_dock.toggleViewAction())
         m.addAction(self.bc_dock.toggleViewAction())
+        m.addSeparator()
+        from .help import interface_size_menu
+        interface_size_menu(m.addMenu("Interface size"), self)
 
         m = mb.addMenu("&Insert")
         tools = (("select", "Select", "S", "select"), ("polygon", "Polygon domain", "P", "polygon"),
@@ -360,9 +371,17 @@ class MainWindow(QMainWindow):
         act(m, "convert", "DXF Conversion", self.convert_to_model, None, "convert")
         act(m, "psi", "ψ-value references…", self.edit_psi)
         act(m, "ucalc", "U-value calculator…", self._u_calculator)
+        act(m, "windowreport2", "Window thermal report (Uw / NFRC Ut)…", self.window_report)
         m.addSeparator()
         act(m, "check", "Check model", self.check_model, None, "check")
         act(m, "settings", "Calculation settings…", self.edit_settings, None, "settings")
+        from ..standards import STANDARDS
+        sm = m.addMenu("Calculation standard")
+        self.standard_group = QActionGroup(self)
+        self.standard_group.setExclusive(True)
+        for key, text in STANDARDS.items():
+            a = act(sm, f"standard_{key}", text, lambda k=key: self.set_standard(k), checkable=True)
+            self.standard_group.addAction(a)
 
         m = mb.addMenu("&Results")
         act(m, "calculate", "Calculate", self.calculate, "F5", "calculate")
@@ -383,6 +402,7 @@ class MainWindow(QMainWindow):
         act(m, "resetlayout", "Reset layout", self._reset_layout)
 
         m = mb.addMenu("&Help")
+        act(m, "guide", "Getting started guide", self.show_guide, "F1", "document")
         act(m, "about", "About Blixo", self.about)
 
         tb1 = QToolBar("Standard")
@@ -432,7 +452,9 @@ class MainWindow(QMainWindow):
         self.zoom_slider.setRange(0, 1000)
         self.zoom_slider.setFixedWidth(140)
         self.zoom_slider.valueChanged.connect(self._zoom_slider_moved)
-        for w in (self.status_xy, self.progress, self.zoom_label, self.zoom_slider):
+        self.standard_label = QLabel()
+        self.standard_label.setToolTip("Calculation standard (Tools > Calculation standard)")
+        for w in (self.standard_label, self.status_xy, self.progress, self.zoom_label, self.zoom_slider):
             self.statusBar().addPermanentWidget(w)
 
     def _reset_layout(self):
@@ -830,7 +852,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _model_part(d):
         return {k: d.get(k) for k in ("regions", "assignments", "materials", "boundary_conditions", "mesh",
-                                      "delta_t", "psi_references")}
+                                      "delta_t", "psi_references", "standard")}
 
     def _restore(self, state):
         sel = self.canvas.selected
@@ -868,7 +890,29 @@ class MainWindow(QMainWindow):
         self.canvas.refresh()
         self._on_edit(what)
 
+    def set_standard(self, key):
+        """Calculate according to DIN EN ISO 10077-2 or NFRC 100. NFRC adds its boundary conditions."""
+        from ..standards import NFRC100, apply_standard, label
+        if self.project.standard == key:
+            self._set_title()
+            return
+        apply_standard(self.project, key)
+        for c in (self.canvas, self.import_canvas):
+            c.side_bc = {"Interior": None, "Exterior": None}
+            c.default_side_bcs()
+        self.commit("Calculation standard")
+        msg = f"Calculation standard: {label(key)}."
+        if key == NFRC100:
+            msg += " The NFRC 100 boundary conditions are in the Boundary tab (21 °C inside, −18 °C outside)."
+        self.statusBar().showMessage(msg, 10000)
+
     def _set_title(self):
+        std = getattr(self, "actions", {}).get(f"standard_{self.project.standard}")
+        if std is not None and not std.isChecked():
+            std.setChecked(True)
+        if hasattr(self, "standard_label"):
+            from ..standards import label
+            self.standard_label.setText(label(self.project.standard))
         name = Path(self.path).stem if self.path else (self.project.name or "Untitled")
         self.doc_tabs.setTabText(0, name + (" *" if self.dirty else ""))
         self.setWindowTitle(f"Blixo {__version__} — {name}{' *' if self.dirty else ''}")
@@ -896,7 +940,19 @@ class MainWindow(QMainWindow):
         self.set_project(load_template(name if ok else DEFAULT_TEMPLATE))
         self.set_sheet("Model")
 
+    def window_report(self, path=None):
+        """Open the whole-window report editor (EN ISO 10077-1 Uw or NFRC 100 Ut)."""
+        from .window_report import WindowReportWindow
+        std = "nfrc100" if self.project.standard == "nfrc100" else "iso10077"
+        w = WindowReportWindow(None, path=path, standard=std)
+        w.openInBlixo.connect(lambda f: (self.raise_(), self.activateWindow(), self.file_open(f)))
+        self._report_windows = [x for x in getattr(self, "_report_windows", []) if x.isVisible()] + [w]
+        w.show()
+        return w
+
     def file_open(self, path=None):
+        if path and str(path).lower().endswith(".bwr"):
+            return self.window_report(path)
         if not self._confirm_discard():
             return
         template, units = None, "auto"
@@ -1560,6 +1616,10 @@ class MainWindow(QMainWindow):
         lines.append(f"Heat flow: {res.heat_in:.3f} W/m (reference 9.5)  {'✓' if good else '✗'}")
         QMessageBox.information(self, "ISO 10211 validation", ("PASSED\n\n" if ok else "FAILED\n\n") + "\n".join(lines))
 
+    def show_guide(self):
+        from .help import HelpDialog
+        HelpDialog(self).exec()
+
     def about(self):
         QMessageBox.about(self, "About Blixo",
                           f"<h3>Blixo {__version__}</h3><p>Open-source 2D thermal bridge and heat "
@@ -1569,6 +1629,9 @@ class MainWindow(QMainWindow):
 
 
 def run(argv=None) -> int:
+    from .help import apply_ui_scale, show_at_startup
+    if QApplication.instance() is None:
+        apply_ui_scale()
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setApplicationName("Blixo")
     app.setOrganizationName("Blixo")
@@ -1579,10 +1642,16 @@ def run(argv=None) -> int:
         app.setWindowIcon(QIcon(str(icon_path)))
     w = MainWindow()
     w.show()
-    args = [a for a in (argv or sys.argv)[1:] if a.lower().endswith((".blx", ".bsx", ".dxf", ".flx"))]
+    args = [a for a in (argv or sys.argv)[1:] if a.lower().endswith((".blx", ".bsx", ".dxf", ".flx", ".bwr"))]
     if args:
         if args[0].lower().endswith(".dxf"):
             w.import_dxf(args[0])
         else:
             w.file_open(args[0])
+    if show_at_startup():
+        QTimer.singleShot(300, w.show_guide)
     return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(run())

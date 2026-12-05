@@ -19,8 +19,8 @@ class ImportDxfDialog(QFileDialog):
     template list, a Browse button for template files elsewhere, and units."""
 
     def __init__(self, parent=None, directory="", template=DEFAULT_TEMPLATE, projects=False):
-        filt = ("Drawings and projects (*.dxf *.blx *.bsx *.flx);;DXF drawings (*.dxf);;Blixo projects (*.blx *.bsx);;"
-                "Flixo projects (*.flx);;All files (*)") if projects else "DXF drawings (*.dxf);;All files (*)"
+        filt = ("Drawings and projects (*.dxf *.blx *.bsx *.flx *.bwr);;DXF drawings (*.dxf);;Blixo projects (*.blx *.bsx);;"
+                "Flixo projects (*.flx);;Window reports (*.bwr);;All files (*)") if projects else "DXF drawings (*.dxf);;All files (*)"
         super().__init__(parent, "Open" if projects else "Import DXF drawing", directory, filt)
         self.setOption(QFileDialog.DontUseNativeDialog, True)
         self.setFileMode(QFileDialog.ExistingFile)
@@ -613,8 +613,12 @@ class PropertiesPanel(QWidget):
         rows = [("Name", b.name), ("Color", b.color.upper()), ("Type", kinds.get(b.kind, b.kind))]
         if b.kind in ("robin", "temperature"):
             rows.append(("Temperature [°C]", f"{b.temperature:g}"))
-        if b.kind == "robin":
-            rows.append(("R [m²·K/W]", f"{b.resistance:g}"))
+        if b.kind == "robin" and b.convection == "natural":
+            rows.append(("Convection", f"natural, vertical surface {b.height:g} m (ISO 15099)"))
+        elif b.kind == "robin":
+            rows.append(("R [m²·K/W]" + (" (convection)" if b.radiation else ""), f"{b.resistance:g}"))
+        if b.kind == "robin" and b.radiation:
+            rows.append(("Radiation", "to black surroundings at the air temperature"))
         if b.kind == "flux":
             rows.append(("Heat flux density [W/m²]", f"{b.heat_flux:g}"))
         rows.append(("Description", b.description))

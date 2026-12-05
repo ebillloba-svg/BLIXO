@@ -26,9 +26,13 @@ FIXED_T_H = 1e7  # W/(m2 K) used to impose fixed temperatures
 @dataclass
 class EdgeLoad:
     edges: np.ndarray  # (k, 2) node indices
-    h: float
+    h: float  # W/(m2 K): one value, or an array with one value per edge
     t_inf: float
     q: float = 0.0
+
+    @property
+    def has_h(self) -> bool:
+        return bool(np.any(np.asarray(self.h) > 0))
 
 
 def element_geometry(nodes_m, tris):
@@ -60,7 +64,7 @@ def solve(nodes_mm, tris, kx, ky, loads):
             continue
         i, j = ld.edges[:, 0], ld.edges[:, 1]
         L = np.linalg.norm(P[i] - P[j], axis=1)
-        if ld.h > 0:
+        if ld.has_h:
             m = ld.h * L / 6.0
             r_list += [i, j, i, j]
             c_list += [i, j, j, i]
@@ -72,7 +76,7 @@ def solve(nodes_mm, tris, kx, ky, loads):
             np.add.at(f, j, ld.q * L / 2)
     K = sp.csr_matrix((np.concatenate(v_list), (np.concatenate(r_list), np.concatenate(c_list))),
                       shape=(n, n))
-    if not any(ld.h > 0 for ld in loads):
+    if not any(ld.has_h for ld in loads if len(ld.edges)):
         raise ValueError("At least one boundary with a temperature (convective or fixed) is required.")
     T = spla.spsolve(K.tocsc(), f)
     return T
