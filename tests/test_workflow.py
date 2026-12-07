@@ -1,5 +1,5 @@
-"""The Flixo-style workflow: DXF Conversion, Assign Properties, boundary conditions from
-start point to end point, calculation, report pages, frame U-value and printing."""
+"""The Flixo-style workflow: DXF Conversion, Assign Properties, boundary condition
+points, calculation, report pages, frame U-value and printing."""
 import os
 
 import pytest
@@ -44,7 +44,9 @@ def _build(w, tmp_path):
     return p
 
 
-def test_assign_properties_and_border_path(app, tmp_path):
+def test_assign_properties_and_boundary_points(app, tmp_path):
+    from PySide6.QtCore import Qt
+
     from blixo.gui.app import MainWindow
 
     w = MainWindow()
@@ -52,34 +54,30 @@ def test_assign_properties_and_border_path(app, tmp_path):
     assert sorted(r.material for r in p.regions) == ["Aluminium alloy", "Panel", "Unventilated air cavity"]
     w.set_tool("boundary")
     assert w.lib_tabs.currentWidget() is w.bc_tab_left and w.bc_dock.isHidden()
-    # the inner side first: start point, end point
-    assert w.canvas.bc_side == "Interior"
-    _mouse(w.canvas, 35.52, 240, "move")
-    assert w.canvas.box.label.text().startswith("Interior: start point")
-    w._on_bc_pick("Interior, horizontal flow (Rsi 0.13)")
-    _mouse(w.canvas, 35.52, 240)
-    _mouse(w.canvas, 150, 0, "move")
-    assert w.canvas.box.label.text().startswith("Interior: end point")
-    _mouse(w.canvas, 150, 0)
-    segs = [(a.p1, a.p2) for a in p.assignments]
-    assert len(segs) == 3 and segs[0] == ([35.52, 240.0], [35.52, 50.0]) and segs[-1][1] == [150.0, 0.0]
-    assert all(a.bc.startswith("Interior") for a in p.assignments)
-    # then the outer side, with its own condition (the coldest one by default)
-    assert w.canvas.bc_side == "Exterior" and w.canvas.current_bc == "Exterior (Rse 0.04)"
-    _mouse(w.canvas, 35.52, 100, "move")
-    assert w.canvas.box.label.text().startswith("Exterior: start point")
-    # a start point in the middle of an edge splits it; the new condition replaces the old part
-    _mouse(w.canvas, 35.52, 100)
-    _mouse(w.canvas, 35.52, 50)
-    assert w.canvas.bc_side == "Interior"
-    assert w.canvas.side_bc["Interior"] == "Interior, horizontal flow (Rsi 0.13)"
-    interior = [a for a in p.assignments if a.bc.startswith("Interior")]
-    exterior = [a for a in p.assignments if a.bc.startswith("Exterior")]
-    assert len(exterior) == 1 and exterior[0].p1 == pytest.approx([35.52, 100.0])
-    assert any(a.p1 == [35.52, 240.0] and a.p2 == pytest.approx([35.52, 100.0]) for a in interior)
+    # Flixo: "Interior, frame" is selected; a point on a corner of the outline carries it round the outline
+    assert w.canvas.current_bc == "Interior, frame"
+    corners = [q for _, _, q, k in w.canvas.boundary_snaps() if k == "end"]
+    xs, ys = [q[0] for q in corners], [q[1] for q in corners]
+    tr = max(corners, key=lambda q: q[0] + q[1])
+    _mouse(w.canvas, *tr, "move")
+    assert w.canvas.box.label.text().startswith("Boundary condition")
+    _mouse(w.canvas, *tr)
+    assert len(p.bc_points) == 1 and p.bc_points[0]["bc"] == "Interior, frame"
+    assert p.assignments and all(a.bc == "Interior, frame" for a in p.assignments)
+    # a second point with another condition ends the first one there
+    bl = min(corners, key=lambda q: q[0] + q[1])
+    w._on_bc_pick("Exterior, frame")
+    _mouse(w.canvas, *bl)
+    assert {a.bc for a in p.assignments} == {"Interior, frame", "Exterior, frame"}
+    # clicking a point again changes its condition; right-click deletes it
+    w._on_bc_pick("Symmetry/Model section")
+    _mouse(w.canvas, *bl)
+    assert p.bc_points[1]["bc"] == "Symmetry/Model section"
+    _mouse(w.canvas, *bl, button=Qt.RightButton)
+    assert len(p.bc_points) == 1 and {a.bc for a in p.assignments} == {"Interior, frame"}
     w.undo()
-    assert len(w.project.assignments) == 3
-    assert not any(a.bc.startswith("Exterior") for a in w.project.assignments)
+    assert len(w.project.bc_points) == 2
+    assert min(xs) < max(xs) and min(ys) < max(ys)
     w.dirty = False
     w.close()
 

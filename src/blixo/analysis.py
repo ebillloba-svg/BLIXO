@@ -10,6 +10,7 @@ import numpy as np
 from . import cavity
 from .geometry import build_pslg, insert_points, region_polygons, scale_of, visible_regions
 from .mesh import Mesh, Mesher
+from .bcpoints import apply_points, effective_bc
 from .model import Project
 from .solver import FIXED_T_H, EdgeLoad, edge_heat_flow, error_indicator, gradients, solve
 
@@ -245,6 +246,7 @@ def _on_segment(pts, p1, p2, tol):
 
 def analyse(project: Project, progress: Optional[Callable[[str, float], None]] = None) -> Results:
     t0 = time.time()
+    apply_points(project)
     problems = project.validate()
     if problems:
         raise ValueError("\n".join(problems))
@@ -263,7 +265,7 @@ def analyse(project: Project, progress: Optional[Callable[[str, float], None]] =
     mesher = Mesher(V, S, vis, max_size=settings.max_size or None, min_angle=settings.min_angle,
                     max_nodes=settings.max_nodes)
 
-    bc_by_asg = [project.boundary_conditions[a.bc] for a in project.assignments]
+    bc_by_asg = [effective_bc(project.boundary_conditions[a.bc], a.zone) for a in project.assignments]
     emissivity_r = np.array([project.materials[r.material].emissivity for r in project.regions] + [0.9])
     active_t = [bc.temperature for bc in bc_by_asg if bc.kind in ("robin", "temperature")]
     t_mid = 0.5 * (max(active_t) + min(active_t)) if active_t else 0.0

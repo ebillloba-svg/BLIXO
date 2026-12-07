@@ -135,6 +135,18 @@ class BoundaryDialog(QDialog):
         self.radiation = QCheckBox("Add radiation to the surroundings (NFRC 100 / ISO 15099; R is then "
                                    "convection only)")
         self.radiation.setChecked(b.radiation)
+        self.bc_type = QComboBox()
+        self.bc_type.addItem("Normal", "")
+        self.bc_type.addItem("Window Frame (EN ISO 10077-2: reduced R near the frame)", "window_frame")
+        self.bc_type.addItem("NFRC interior (frame convection + natural convection on glazing)", "nfrc_interior")
+        self.bc_type.setCurrentIndex(max(0, self.bc_type.findData(b.bc_type)))
+        self.res_red = _spin(b.resistance_reduced, 0, 100, 4, 0.01, "m²·K/W")
+        self.red_dist = _spin(b.reduced_distance, 0, 1000, 1, 1, "mm")
+        self.group = QComboBox()
+        for g in ("Interior", "Exterior", "Special", "Additional"):
+            self.group.addItem(g, g)
+        self.group.insertItem(0, "Automatic", "")
+        self.group.setCurrentIndex(max(0, self.group.findData(b.group)))
         f.addRow("Name", self.name)
         f.addRow("Type", self.kind)
         f.addRow("Temperature", self.temp)
@@ -142,11 +154,16 @@ class BoundaryDialog(QDialog):
         f.addRow("Convection", self.convection)
         f.addRow("Surface height", self.height)
         f.addRow("", self.radiation)
+        f.addRow("Condition type", self.bc_type)
+        f.addRow("Reduced resistance R (near the frame)", self.res_red)
+        f.addRow("Reduced zone on the glazing", self.red_dist)
+        f.addRow("Folder", self.group)
         f.addRow("Heat flux q (into section)", self.flux)
         f.addRow("Description", self.desc)
         f.addRow("Colour", self.color)
         self.kind.currentIndexChanged.connect(self._update)
         self.convection.currentIndexChanged.connect(self._update)
+        self.bc_type.currentIndexChanged.connect(self._update)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -164,13 +181,20 @@ class BoundaryDialog(QDialog):
         self.convection.setEnabled(k == "robin")
         self.height.setEnabled(k == "robin" and natural)
         self.radiation.setEnabled(k == "robin")
+        self.bc_type.setEnabled(k == "robin")
+        wf = k == "robin" and self.bc_type.currentData() == "window_frame"
+        self.res_red.setEnabled(wf)
+        self.red_dist.setEnabled(wf)
 
     def boundary(self) -> BoundaryCondition:
         return replace(self._orig, name=self.name.text().strip() or "Condition", kind=self.kind.currentData(),
                        temperature=self.temp.value(), resistance=self.res.value(),
                        heat_flux=self.flux.value(), description=self.desc.text(), color=self.color.color,
                        radiation=self.radiation.isChecked(), convection=self.convection.currentData(),
-                       height=self.height.value())
+                       height=self.height.value(),
+                       bc_type=self.bc_type.currentData() if self.kind.currentData() == "robin" else "",
+                       resistance_reduced=self.res_red.value(), reduced_distance=self.red_dist.value(),
+                       group=self.group.currentData())
 
 
 class SettingsDialog(QDialog):

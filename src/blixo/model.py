@@ -60,6 +60,15 @@ class BoundaryCondition:
     # surface of height `height` (ISO 15099 8.3.2.2), recalculated from the surface temperature.
     convection: str = "fixed"
     height: float = 1.0  # m, for natural convection
+    # Flixo boundary condition type. "" (normal); "window_frame" (EN ISO 10077-2 "Interior, frame":
+    # `resistance_reduced` on the frame and on the glazing/panel up to `reduced_distance` mm from the
+    # frame, `resistance` on the rest); "nfrc_interior" (NFRC 100: frame convection from `resistance`,
+    # natural convection on the glazing, radiation on both).
+    bc_type: str = ""
+    resistance_reduced: float = 0.20
+    reduced_distance: float = 30.0
+    # Folder in the boundary tab: "Interior", "Exterior", "Special", "Additional" ("" = by temperature)
+    group: str = ""
 
     @property
     def nonlinear(self) -> bool:
@@ -95,6 +104,7 @@ class BCAssignment:
     p2: list
     bc: str
     tag: str = ""  # U-value tag: segments sharing a tag are reported together
+    zone: str = ""  # "reduced" / "glazing" for zoned conditions (generated from the points)
 
 
 @dataclass
@@ -144,6 +154,9 @@ class Project:
     standard: str = "iso10077"
     # NFRC U-factor settings: {"glazing": [material, ...], "edge": 63.5, "sight_lines": [mm, ...]}
     nfrc: dict = field(default_factory=dict)
+    # Boundary condition points (Flixo): [{"p": [x, y], "bc": name, "tag": ""}]. Each condition runs
+    # counter-clockwise from its point to the next point on the same outline; see bcpoints.py.
+    bc_points: list = field(default_factory=list)
 
     # ---- convenience -------------------------------------------------
     def add_material(self, m: Material) -> Material:
@@ -191,6 +204,7 @@ class Project:
             "frame": self.frame,
             "standard": self.standard,
             "nfrc": self.nfrc,
+            "bc_points": self.bc_points,
         }
 
     @classmethod
@@ -205,6 +219,7 @@ class Project:
             p.add_bc(BoundaryCondition(**b))
         p.regions = [Region(**r) for r in d.get("regions", [])]
         p.assignments = [BCAssignment(**a) for a in d.get("assignments", [])]
+        p.bc_points = [dict(x) for x in d.get("bc_points", []) or []]
         p.psi_references = [PsiReference(**x) for x in d.get("psi_references", [])]
         if "mesh" in d:
             p.mesh = MeshSettings(**d["mesh"])

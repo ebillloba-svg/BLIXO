@@ -12,6 +12,7 @@ from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen, Q
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QGraphicsScene, QGraphicsView, QGridLayout,
                                QHBoxLayout, QLabel, QWidget)
 
+from ..bcpoints import Loop, apply_points, outline_loops
 from ..geometry import boundary_segments
 from .viewzoom import settle_scene_rect, wheel_factor, zoom_view
 
@@ -290,9 +291,8 @@ class ModelCanvas(SheetCanvas):
         self.snap_grid = True
         self.snap_objects = True
         self.current_material = None
-        # boundary tool: the interior side first (start and end point), then the exterior side
-        self.bc_side = "Interior"
-        self.side_bc = {"Interior": None, "Exterior": None}
+        # boundary tool (Flixo): the selected condition is placed at points on the outline
+        self._current_bc = None
         self.current_tag = ""
         self.show_outlines = True
         self.import_mode = False  # the Import sheet: drawing on top, only select/fill/paint
@@ -304,9 +304,7 @@ class ModelCanvas(SheetCanvas):
         self._faces = None
         self._measured = None
         self._loops = []  # outer boundary loops, lists of (x, y)
-        self._bstart = None  # boundary tool: start point on the border
-        self._bhover = None
-        self._bflip = False
+        self._bhover = None  # boundary tool: (loop, edge, point) under the cursor
         self._bsnaps = None
         self._bsnap_kind = ""
         self._placing = None  # place tool: [(colour, [(x, y), …])] relative to the anchor
@@ -318,53 +316,38 @@ class ModelCanvas(SheetCanvas):
         self.selected = []
         self._draft = []
         self._faces = None
-        self.bc_side = "Interior"
         super().set_project(project)
-        self.default_side_bcs()
+        self.default_bc()
 
-    # boundary conditions for the two sides
+    # the condition placed by the boundary tool
     @property
     def current_bc(self):
-        return self.side_bc.get(self.bc_side)
+        return self._current_bc
 
     @current_bc.setter
     def current_bc(self, name):
-        self.side_bc[self.bc_side] = name
+        self._current_bc = name
 
-    def default_side_bcs(self):
-        """Keep valid interior and exterior conditions: by default the first of the Interior group
-        (surface conditions at 10 °C or warmer) and the first of the Exterior group."""
+    def default_bc(self, force=False):
+        """Keep a valid condition selected: Flixo's "Interior, frame" (EN ISO) or the NFRC interior."""
         if not self.project:
             return
         bcs = self.project.boundary_conditions
+        if not force and self._current_bc in bcs:
+            return
+        from ..standards import default_conditions
+        want = default_conditions(getattr(self.project, "standard", "iso10077"))[0]
+        if want in bcs:
+            self._current_bc = want
+            return
         live = [b for b in bcs.values() if b.kind != "adiabatic"]
-        warm = [b for b in live if b.kind == "robin" and b.temperature >= 10]
-        cold = [b for b in live if b.kind == "robin" and b.temperature < 10]
-        if getattr(self.project, "standard", "") == "nfrc100":
-            # NFRC 100: the NFRC conditions first (the aluminium frame inside, the NFRC exterior)
-            warm = [b for b in warm if b.name.startswith("NFRC")] or warm
-            cold = [b for b in cold if b.name.startswith("NFRC")] or cold
-        if self.side_bc.get("Interior") not in bcs:
-            pick = (warm or sorted(live, key=lambda b: -b.temperature) or [None])[0]
-            self.side_bc["Interior"] = pick.name if pick else None
-        if self.side_bc.get("Exterior") not in bcs:
-            pick = (cold or sorted(live, key=lambda b: b.temperature) or [None])[0]
-            self.side_bc["Exterior"] = pick.name if pick else None
-
-    def set_bc_side(self, side):
-        self.bc_side = side
-        self._bstart = None
-        self._bflip = False
-        self.message.emit(self._boundary_hint())
-        if self.current_bc:
-            self.bcChosen.emit(self.current_bc)
-        self.refresh()
+        warm = sorted(live, key=lambda b: -b.temperature)
+        self._current_bc = warm[0].name if warm else next(iter(bcs), None)
 
     def _boundary_hint(self):
-        step = "end point" if self._bstart is not None else "start point"
-        return (f"Boundary Condition – {self.bc_side.lower()} side ({self.current_bc}): click the {step} on the "
-                f"border. Inner side first, then the outer side. Right-click takes the other way round, Tab "
-                f"switches side, Esc cancels.")
+        return (f"Boundary Condition ({self.current_bc}): click a corner of the outline to place the selected "
+                f"condition; it runs counter-clockwise to the next point. Click a point again to change it, "
+                f"right-click to delete it.")
 
     def invalidate_faces(self):
         self._faces = None
@@ -375,11 +358,9 @@ class ModelCanvas(SheetCanvas):
         self.tool = tool
         self._draft = []
         self._hover_seg = None
-        self._bstart = self._bhover = None
-        self._bflip = False
+        self._bhover = None
         if tool == "boundary":
-            self.bc_side = "Interior"
-            self.default_side_bcs()
+            self.default_bc()
         self.box.hide()
         self.viewport().setCursor(Qt.ArrowCursor if tool == "select" else Qt.CrossCursor)
         hints = {
@@ -403,7 +384,7 @@ class ModelCanvas(SheetCanvas):
 
     def refresh(self):
         self._bsegs = boundary_segments(self.project) if (self.project and self.project.regions) else []
-        self._loops = _chain_loops(self._bsegs)
+        self._loops = outline_loops(self.project) if self._bsegs else []
         self._bsnaps = None  # snap points of the boundary tool, found when first needed
         self.viewport().update()
 
@@ -500,6 +481,7 @@ class ModelCanvas(SheetCanvas):
                 self.selectionChanged.emit(self.selected)
         elif self.tool == "boundary":
             self._boundary_press(sp, ev.button())
+            return
         self.viewport().update()
 
     def mouseDoubleClickEvent(self, ev):
@@ -534,11 +516,6 @@ class ModelCanvas(SheetCanvas):
                 self.changed.emit("Move" if self._drag["kind"] == "move" else "Edit corner")
             self._drag = None
 
-    def focusNextPrevChild(self, nxt):
-        if self.tool == "boundary":
-            return False  # Tab switches between the interior and exterior side
-        return super().focusNextPrevChild(nxt)
-
     def keyPressEvent(self, ev):
         k = ev.key()
         if k == Qt.Key_Escape:
@@ -546,10 +523,9 @@ class ModelCanvas(SheetCanvas):
                 self.set_tool("select")
                 self.toolChosen.emit("select")
                 return
-            busy = bool(self._draft or self._drag or self._bstart is not None)
+            busy = bool(self._draft or self._drag)
             self._draft = []
             self._drag = None
-            self._bstart = None
             if self.selected:
                 # Esc clears the selection (Assign Properties, Select and the other tools)
                 self.selected = []
@@ -560,8 +536,6 @@ class ModelCanvas(SheetCanvas):
                 self.toolChosen.emit("select")
             self.box.hide()
             self.refresh()
-        elif k == Qt.Key_Tab and self.tool == "boundary":
-            self.set_bc_side("Exterior" if self.bc_side == "Interior" else "Interior")
         elif k in (Qt.Key_Return, Qt.Key_Enter) and self.tool == "polygon":
             self.finish_polygon()
         elif k in (Qt.Key_Delete, Qt.Key_Backspace) and self.tool == "select":
@@ -856,76 +830,91 @@ class ModelCanvas(SheetCanvas):
             self._bsnap_kind = "edge"
         return best
 
-    def border_path(self, start, end, flip=False):
-        """Straight pieces along the border from start to end, the shorter way round (or the other with flip)."""
-        if start is None or end is None or start[0] != end[0]:
+    # Flixo boundary condition points
+    def point_at(self, xy, reach=None):
+        """Index of the boundary condition point near (x, y), or None."""
+        if not self.project:
+            return None
+        reach = reach if reach is not None else SNAP_PX * self.px()
+        best, bd = None, reach
+        for i, pt in enumerate(self.project.bc_points):
+            d = math.hypot(pt["p"][0] - xy[0], pt["p"][1] - xy[1])
+            if d <= bd:
+                best, bd = i, d
+        return best
+
+    def place_point(self, xy, bc_name=None):
+        """Put the condition at a point of the outline (or change the condition of the point there)."""
+        bc_name = bc_name or self.current_bc
+        if not self.project or bc_name not in self.project.boundary_conditions:
+            return False
+        k = self.point_at(xy)
+        if k is not None:
+            if self.project.bc_points[k]["bc"] == bc_name:
+                return False
+            self.project.bc_points[k]["bc"] = bc_name
+            what = f"Boundary condition {bc_name}"
+        else:
+            self.project.bc_points.append({"p": [float(xy[0]), float(xy[1])], "bc": bc_name,
+                                           "tag": self.current_tag})
+            what = f"Boundary condition point {bc_name}"
+        self._points_changed(what)
+        return True
+
+    def delete_point(self, xy):
+        k = self.point_at(xy)
+        if k is None:
+            return False
+        del self.project.bc_points[k]
+        self._points_changed("Delete boundary condition point")
+        return True
+
+    def _points_changed(self, what):
+        lost = apply_points(self.project)
+        self.refresh()
+        self.changed.emit(what)
+        msg = f"{what}. " + self._boundary_hint()
+        if lost:
+            msg = f"{lost} point(s) are no longer on the outline and are ignored. " + msg
+        self.message.emit(msg)
+
+    def preview_path(self, hit):
+        """Straight pieces from the hovered outline point counter-clockwise to the next point (or round the
+        whole outline when it has no point yet)."""
+        if hit is None or not self._loops or hit[0] >= len(self._loops):
             return []
-        loop = self._loops[start[0]]
-        n = len(loop)
-
-        def walk(s, e, forward):
-            pts = [s[2]]
-            k = s[1]
-            if forward:
-                if e[1] == k and _param(loop, k, e[2]) >= _param(loop, k, s[2]) - 1e-12:
-                    pts.append(e[2])
-                else:
-                    k2 = k
-                    while True:
-                        pts.append(tuple(loop[(k2 + 1) % n]))
-                        k2 = (k2 + 1) % n
-                        if k2 == e[1]:
-                            break
-                    pts.append(e[2])
-            else:
-                if e[1] == k and _param(loop, k, e[2]) <= _param(loop, k, s[2]) + 1e-12:
-                    pts.append(e[2])
-                else:
-                    k2 = k
-                    while True:
-                        pts.append(tuple(loop[k2]))
-                        k2 = (k2 - 1) % n
-                        if k2 == e[1]:
-                            break
-                    pts.append(e[2])
-            pieces = [(a, b) for a, b in zip(pts, pts[1:]) if math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-9]
-            return pieces
-
-        fw, bw = walk(start, end, True), walk(start, end, False)
-        length = lambda ps: sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in ps)  # noqa: E731
-        short, long_ = (fw, bw) if length(fw) <= length(bw) else (bw, fw)
-        return long_ if flip else short
+        lp = Loop(self._loops[hit[0]])
+        s0, d = lp.locate(hit[2])
+        ss = []
+        for pt in self.project.bc_points:
+            s, dd = lp.locate(pt["p"])
+            if dd <= 1e-6 * max(1.0, lp.length) + 1e-6 and abs(s - s0) > 1e-9:
+                ss.append(s)
+        if ss:
+            after = [s for s in ss if s > s0]
+            s1 = min(after) if after else min(ss)
+        else:
+            s1 = s0
+        return [(lp.point(a), lp.point(b)) for a, b in lp.pieces(s0, s1)]
 
     def _boundary_press(self, sp, button):
-        hit = self._border_point(sp)
         if button == Qt.RightButton:
-            if self._bstart is not None:
-                self._bflip = not self._bflip
-            elif hit is not None:
-                # right-click on an edge without a start point: make that edge adiabatic
-                k = self._segment_at(sp)
-                if k is not None:
-                    self.assign_segment(k, None)
+            if not self.delete_point((sp.x(), sp.y())):
+                self.message.emit("Right-click a boundary condition point to delete it.")
+            self.viewport().update()
             return
-        if button != Qt.LeftButton or hit is None:
+        if button != Qt.LeftButton:
             return
-        if self._bstart is None:
-            self._bstart = hit
-            self._bflip = False
-            self.message.emit(self._boundary_hint())
-            return
-        if hit[0] != self._bstart[0]:
-            self.message.emit("The end point must be on the same outline as the start point.")
-            return
-        pieces = self.border_path(self._bstart, hit, self._bflip)
-        if not pieces and hit[1] == self._bstart[1]:
-            pieces = []
-        self._bstart = None
-        if pieces:
-            self.assign_path(pieces, self.current_bc)
-            done = f"{self.current_bc} assigned to the {self.bc_side.lower()} side. "
-            self.set_bc_side("Exterior" if self.bc_side == "Interior" else "Interior")
-            self.message.emit(done + self._boundary_hint())
+        k = self.point_at((sp.x(), sp.y()))
+        if k is not None:
+            self.place_point(self.project.bc_points[k]["p"])
+        else:
+            hit = self._border_point(sp)
+            if hit is None:
+                self.message.emit("Click on the outline of the section. " + self._boundary_hint())
+                return
+            self.place_point(hit[2])
+        self.viewport().update()
 
     # box next to the cursor
     def _update_box(self, pos):
@@ -935,9 +924,8 @@ class ModelCanvas(SheetCanvas):
             self.box.follow(pos)
         elif self.tool == "boundary" and self.project:
             bcs = list(self.project.boundary_conditions)
-            step = "end point" if self._bstart is not None else "start point"
             snap = SNAP_LABELS.get(self._bsnap_kind, "") if self._bhover is not None else ""
-            self.box.set_items(f"{self.bc_side}: {step}" + (f"  ·  {snap}" if snap else ""), bcs, self.current_bc)
+            self.box.set_items("Boundary condition" + (f"  ·  {snap}" if snap else ""), bcs, self.current_bc)
             self.box.follow(pos)
         else:
             self.box.hide()
@@ -992,28 +980,34 @@ class ModelCanvas(SheetCanvas):
                         continue
                     pen = QPen(QColor(bc.color), 3)
                 else:
-                    pen = QPen(QColor(bc.color), 4)
+                    pen = QPen(zone_color(bc, getattr(asg, "zone", "")), 4)
                 pen.setCosmetic(True)
                 painter.setPen(pen)
                 painter.drawLine(QPointF(*asg.p1), QPointF(*asg.p2))
             if self.tool == "boundary":
                 end = self._bhover
-                if self._bstart is not None and end is not None:
-                    side = self.project.boundary_conditions.get(self.current_bc)
-                    pen = QPen(QColor(side.color if side else "#ff9d00"), 6)
+                if end is not None and self.point_at(end[2]) is None:
+                    cur = self.project.boundary_conditions.get(self.current_bc)
+                    c = QColor(cur.color if cur else "#ff9d00")
+                    c.setAlphaF(0.55)
+                    pen = QPen(c, 7)
                     pen.setCosmetic(True)
                     painter.setPen(pen)
-                    for a, b in self.border_path(self._bstart, end, self._bflip):
+                    for a, b in self.preview_path(end):
                         painter.drawLine(QPointF(*a), QPointF(*b))
-                if self._bstart is not None:
-                    s_ = 4 * px
-                    pen = QPen(QColor("#e0007a"), 2)
-                    pen.setCosmetic(True)
-                    painter.setPen(pen)
-                    painter.setBrush(QBrush(QColor("white")))
-                    painter.drawEllipse(QPointF(*self._bstart[2]), s_, s_)
-                if end is not None:
-                    _draw_snap_marker(painter, QPointF(*end[2]), self._bsnap_kind or "edge", px)
+            # the boundary condition points: small squares in the condition's colour
+            if self.project.bc_points and (self.tool == "boundary" or self.show_outlines):
+                h = (6 if self.tool == "boundary" else 4) * px
+                pen = QPen(QColor("#1d2b44"), 1)
+                pen.setCosmetic(True)
+                painter.setPen(pen)
+                for pt in self.project.bc_points:
+                    bc = self.project.boundary_conditions.get(pt["bc"])
+                    painter.setBrush(QBrush(QColor(bc.color if bc else "#ffffff")))
+                    x, y = pt["p"]
+                    painter.drawRect(QRectF(x - h / 2, y - h / 2, h, h))
+            if self.tool == "boundary" and self._bhover is not None:
+                _draw_snap_marker(painter, QPointF(*self._bhover[2]), self._bsnap_kind or "edge", px)
         sel_pen = QPen(QColor("#1769ff"), 2)
         sel_pen.setCosmetic(True)
         for i in self.selected:
@@ -1179,6 +1173,18 @@ def with_rulers(canvas: SheetCanvas) -> QWidget:
 SNAP_LABELS = {"end": "Endpoint", "cross": "Intersection", "mid": "Midpoint", "edge": "Nearest", "vertex": "Endpoint"}
 
 
+def zone_color(bc, zone) -> QColor:
+    """Colour of an assignment: Flixo draws the reduced part of a Window Frame condition lighter."""
+    c = QColor(bc.color)
+    if zone == "reduced":
+        return c if bc.bc_type == "window_frame" else c.lighter(140)
+    if zone == "glazing":
+        return QColor("#ff8fb8")
+    if bc.bc_type == "window_frame":
+        return QColor("#ff3030")
+    return c
+
+
 def _draw_snap_marker(painter, c, kind, px):
     """CAD object-snap marker: square = endpoint, X = intersection, triangle = midpoint, circle = on the edge."""
     s = 6 * px
@@ -1215,48 +1221,6 @@ def _project(p, a, b):
 
 def _close(p, q, tol=1e-6):
     return abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol
-
-
-def _chain_loops(segs, tol=1e-6):
-    """Join boundary pieces into closed loops of points."""
-    if not segs:
-        return []
-    from collections import defaultdict
-    key = lambda p: (round(p[0] / max(tol, 1e-12)), round(p[1] / max(tol, 1e-12)))  # noqa: E731
-    adj = defaultdict(list)
-    for k, (a, b) in enumerate(segs):
-        adj[key(a)].append(k)
-        adj[key(b)].append(k)
-    used = [False] * len(segs)
-    loops = []
-    for k0 in range(len(segs)):
-        if used[k0]:
-            continue
-        used[k0] = True
-        a, b = segs[k0]
-        pts = [tuple(a), tuple(b)]
-        cur = b
-        while True:
-            nxt = next((k for k in adj[key(cur)] if not used[k]), None)
-            if nxt is None:
-                break
-            used[nxt] = True
-            p, q = segs[nxt]
-            cur = q if key(p) == key(cur) else p
-            if key(cur) == key(pts[0]):
-                break
-            pts.append(tuple(cur))
-        if len(pts) >= 3:
-            loops.append(pts)
-    return loops
-
-
-def _param(loop, k, pt):
-    a = np.array(loop[k], float)
-    b = np.array(loop[(k + 1) % len(loop)], float)
-    d = b - a
-    L2 = float(d @ d)
-    return 0.0 if L2 == 0 else float((np.array(pt) - a) @ d) / L2
 
 
 def _subtract_piece(assignments, p, q, tol=None):

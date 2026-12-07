@@ -80,6 +80,8 @@ def load_template(name) -> Project:
             p.materials.setdefault(k, v)
     if "Adiabatic" not in p.boundary_conditions:
         p.boundary_conditions["Adiabatic"] = default_boundary_conditions()["Adiabatic"]
+    from .library import ensure_flixo_bcs
+    ensure_flixo_bcs(p)
     copy_layout(t, p)
     ensure_pages(p)
     return p

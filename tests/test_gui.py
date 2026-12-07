@@ -52,7 +52,8 @@ def test_boundary_tool_assigns(app):
     w.canvas.assign_segment(0, w.canvas.current_bc)
     assert len(w.project.assignments) == 1
     w.canvas.assign_segment(0, None)  # back to adiabatic replaces it
-    assert len(w.project.assignments) == 1 and w.project.assignments[0].bc == "Adiabatic"
+    assert len(w.project.assignments) == 1
+    assert w.project.boundary_conditions[w.project.assignments[0].bc].kind == "adiabatic"
     w.dirty = False
     w.close()
 
@@ -214,8 +215,8 @@ def test_switch_to_nfrc_standard(app, tmp_path):
     w.actions["standard_nfrc100"].trigger()
     assert w.project.standard == "nfrc100" and w.actions["standard_nfrc100"].isChecked()
     assert "NFRC" in w.standard_label.text()
-    assert w.canvas.side_bc["Interior"].startswith("NFRC 100 Interior")
-    assert w.canvas.side_bc["Exterior"].startswith("NFRC 100 Exterior")
+    from blixo.standards import nfrc_interior_name
+    assert w.canvas.current_bc == nfrc_interior_name("aluminium")
     w.undo()
     assert w.project.standard == "iso10077" and w.actions["standard_iso10077"].isChecked()
     w.redo()

@@ -382,6 +382,8 @@ class BoundariesTab(QWidget):
 
     @staticmethod
     def group_of(bc):
+        if getattr(bc, "group", "") in ("Interior", "Exterior", "Special", "Additional"):
+            return bc.group
         if bc.kind == "robin":
             return "Interior" if bc.temperature >= 10 else "Exterior"
         return "Special"
@@ -403,7 +405,7 @@ class BoundariesTab(QWidget):
         self.tree.clear()
         used = {a.bc for a in project.assignments}
         groups = {}
-        for title in ("Interior", "Exterior", "Special"):
+        for title in ("Interior", "Exterior", "Special", "Additional"):
             g = QTreeWidgetItem([title])
             g.setIcon(0, icon("open"))
             self.tree.addTopLevelItem(g)
@@ -413,8 +415,9 @@ class BoundariesTab(QWidget):
             groups[self.group_of(bc)].addChild(it)
             if bc.name == current:
                 self.tree.setCurrentItem(it)
-        for g in groups.values():
-            g.setExpanded(True)
+        for t, g in groups.items():
+            g.setExpanded(t != "Additional" or any(g.child(k).data(0, Qt.UserRole) == current
+                                                     for k in range(g.childCount())))
         self.tree.blockSignals(False)
         self.db_tree.clear()
         cats = {}

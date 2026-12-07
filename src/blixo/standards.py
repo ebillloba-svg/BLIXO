@@ -58,25 +58,50 @@ def is_nfrc(project) -> bool:
 
 def nfrc_boundary_conditions() -> dict:
     """The NFRC 100 boundary conditions (as named in THERM's library, with Blixo's surface model)."""
-    bcs = [
-        BoundaryCondition("NFRC 100 Exterior (-18 °C, h 26)", temperature=NFRC_T_EXTERIOR,
+    from .library import SYMMETRY, flixo_boundary_conditions
+    colors = {"aluminium": "#e04848", "improved": "#e0663a", "broken": "#d0603a", "wood": "#c0503a"}
+    bcs = []
+    # Window frame conditions as in THERM's NFRC 100 setup, one per frame type: the frame surfaces get the
+    # frame's convection coefficient, the glazing surfaces ISO 15099 natural convection, both radiation.
+    for key, (text, h) in NFRC_INTERIOR_FRAME_H.items():
+        bcs.append(BoundaryCondition(
+            nfrc_interior_name(key), temperature=NFRC_T_INTERIOR, resistance=1.0 / h, radiation=True,
+            bc_type="nfrc_interior", height=1.0, group="Interior", color=colors[key],
+            description=f"NFRC 100 interior, {text.lower()}: frame convection {h:.2f} W/m²K, glazing ISO 15099 "
+                        f"natural convection (set automatically on glazing surfaces), radiation to black "
+                        f"surroundings at 21 °C"))
+    bcs += [
+        BoundaryCondition("NFRC 100 Exterior (-18 °C, h 26)", temperature=NFRC_T_EXTERIOR, group="Exterior",
                           resistance=1.0 / NFRC_H_EXTERIOR, radiation=True, color="#2a50c8",
                           description="NFRC 100 exterior: convection 26 W/m²K (5.5 m/s) + radiation to black "
                                       "surroundings at -18 °C"),
     ]
-    colors = {"aluminium": "#e04848", "improved": "#e0663a", "broken": "#d0603a", "wood": "#c0503a"}
+    bcs += [b for b in flixo_boundary_conditions() if b.name == SYMMETRY]
     for key, (text, h) in NFRC_INTERIOR_FRAME_H.items():
         bcs.append(BoundaryCondition(
             f"NFRC 100 Interior, {text.lower()} (21 °C, hc {h:.2f})", temperature=NFRC_T_INTERIOR,
-            resistance=1.0 / h, radiation=True, color=colors[key],
+            resistance=1.0 / h, radiation=True, color=colors[key], group="Additional",
             description=f"NFRC 100 interior, {text.lower()}: convection only {h:.2f} W/m²K + radiation to "
                         f"black surroundings at 21 °C"))
     bcs.append(BoundaryCondition(
         "NFRC 100 Interior, glazing (21 °C, natural convection)", temperature=NFRC_T_INTERIOR,
         resistance=1.0 / 3.0, radiation=True, convection="natural", height=1.0, color="#e07890",
+        group="Additional",
         description="NFRC 100 interior glazing: ISO 15099 natural convection on a 1 m high vertical "
                     "surface + radiation to black surroundings at 21 °C"))
     return {b.name: b for b in bcs}
+
+
+def nfrc_interior_name(key: str = "aluminium") -> str:
+    text, _ = NFRC_INTERIOR_FRAME_H[key]
+    return f"NFRC Interior, {text.lower()} + glazing"
+
+
+def default_conditions(standard: str) -> tuple:
+    """(interior, exterior, symmetry) condition names Flixo-style projects start with."""
+    if standard == NFRC100:
+        return nfrc_interior_name("aluminium"), "NFRC 100 Exterior (-18 °C, h 26)", "Symmetry/Model section"
+    return "Interior, frame", "Exterior, frame", "Symmetry/Model section"
 
 
 def apply_standard(project, standard: str) -> None:
@@ -84,7 +109,18 @@ def apply_standard(project, standard: str) -> None:
     project's library (nothing is removed and no assignment changes)."""
     if standard not in STANDARDS:
         raise ValueError(f"Unknown standard '{standard}'. Use one of: {', '.join(STANDARDS)}")
+    from .library import ensure_flixo_bcs
+    old = getattr(project, "standard", ISO10077)
     project.standard = standard
+    ensure_flixo_bcs(project)
     if standard == NFRC100:
         for name, bc in nfrc_boundary_conditions().items():
             project.boundary_conditions.setdefault(name, bc)
+    if old != standard and project.bc_points:
+        # points on the other standard's default conditions follow the switch
+        a, b = default_conditions(old), default_conditions(standard)
+        swap = dict(zip(a[:2], b[:2]))
+        for pt in project.bc_points:
+            pt["bc"] = swap.get(pt["bc"], pt["bc"])
+        from .bcpoints import apply_points
+        apply_points(project)

@@ -17,6 +17,9 @@ commonly offer, based on their public documentation.
 | Materials | Manufacturer libraries, import/export of libraries | ⏳ (JSON loader in API) |
 | Boundaries | ISO 6946 / 10077-2 / 13788 presets, fixed T, flux, adiabatic | ✅ |
 | Boundaries | U-value tags with projected lengths | ✅ |
+| Boundaries | Flixo point method: condition runs counter-clockwise to the next point; folders Interior/Exterior/Special/Additional | ✅ |
+| Boundaries | Window Frame type (Rsi 0.20 on frame and 30 mm of glazing, 0.13 elsewhere) | ✅ |
+| Boundaries | NFRC 100 interior per frame type with automatic natural convection on glazing | ✅ |
 | Boundaries | NFRC 100 film coefficients with per-surface radiation, ISO 15099 natural convection | ✅ |
 | Standards | DIN EN ISO 10077-2 and NFRC 100 (ISO 15099 / THERM method), per project | ✅ |
 | Materials | ISO 15099 frame cavities with each cavity's own ΔT and mean temperature | ✅ |

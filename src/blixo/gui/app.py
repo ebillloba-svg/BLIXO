@@ -810,7 +810,7 @@ class MainWindow(QMainWindow):
         self._import_bar_closed = False
         if self.canvas.current_material not in project.materials:
             self.canvas.current_material = UNDEFINED if UNDEFINED in project.materials else next(iter(project.materials), None)
-        self.canvas.default_side_bcs()
+        self.canvas.default_bc()
         self._refresh_panels()
         self.set_tool("select")
         self.canvas.zoom_fit()
@@ -844,6 +844,10 @@ class MainWindow(QMainWindow):
         return json.dumps(self.project.to_dict())
 
     def _on_edit(self, what):
+        if self.project.bc_points:
+            # Flixo: the conditions follow the points when the geometry changes
+            from ..bcpoints import apply_points
+            apply_points(self.project)
         self.undo_stack.append(self._state)
         self.redo_stack.clear()
         self._state = self._snapshot()
@@ -856,7 +860,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _model_part(d):
         return {k: d.get(k) for k in ("regions", "assignments", "materials", "boundary_conditions", "mesh",
-                                      "delta_t", "psi_references", "standard")}
+                                      "delta_t", "psi_references", "standard", "bc_points")}
 
     def _restore(self, state):
         sel = self.canvas.selected
@@ -902,12 +906,12 @@ class MainWindow(QMainWindow):
             return
         apply_standard(self.project, key)
         for c in (self.canvas, self.import_canvas):
-            c.side_bc = {"Interior": None, "Exterior": None}
-            c.default_side_bcs()
+            c.default_bc(force=True)
         self.commit("Calculation standard")
         msg = f"Calculation standard: {label(key)}."
         if key == NFRC100:
-            msg += " The NFRC 100 boundary conditions are in the Boundary tab (21 °C inside, −18 °C outside)."
+            msg += (" The NFRC 100 boundary conditions are in the Boundary tab (21 °C inside, −18 °C outside); the "
+                    "interior frame condition sets natural convection on the glazing by itself.")
         self.statusBar().showMessage(msg, 10000)
 
     def _set_title(self):
@@ -1492,6 +1496,9 @@ class MainWindow(QMainWindow):
             for a in self.project.assignments:
                 if a.bc == name:
                     a.bc = b.name
+            for pt in self.project.bc_points:
+                if pt["bc"] == name:
+                    pt["bc"] = b.name
             self.canvas.current_bc = b.name
             self.commit("Edit boundary condition")
 
@@ -1499,7 +1506,7 @@ class MainWindow(QMainWindow):
         name = self.canvas.current_bc
         if name not in self.project.boundary_conditions:
             return
-        if any(a.bc == name for a in self.project.assignments):
+        if any(a.bc == name for a in self.project.assignments) or any(pt["bc"] == name for pt in self.project.bc_points):
             QMessageBox.information(self, "Blixo", "This boundary condition is assigned to edges.")
             return
         del self.project.boundary_conditions[name]

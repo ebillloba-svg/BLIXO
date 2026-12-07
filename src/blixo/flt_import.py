@@ -337,6 +337,8 @@ def flt_to_template(path, name=None):
         p.materials.setdefault(n, m)
     p.boundary_conditions = {"Adiabatic": default_boundary_conditions()["Adiabatic"]}
     p.boundary_conditions.update(lib.boundary_conditions)
+    from .library import ensure_flixo_bcs
+    ensure_flixo_bcs(p)
     p.author = f"Imported from {Path(path).name}"
     if lib.images:
         from .reports import default_reports

@@ -60,16 +60,16 @@ with the sheet.
    database; double-click a database entry to add it) and click the domains. The box next to the cursor
    shows the current material, and you can change it there. Esc clears the selection; a second Esc
    goes back to the Select tool.
-5. **Boundary Condition.** First the **inner** side: click its **start point** and its **end point** on
-   the border. Then the **outer** side: start point, end point. Everything between the two points gets
-   the side's condition (by default the first Interior and the first Exterior condition; pick another in
-   the Boundary tab or in the box next to the cursor), with a preview while you move. Right-click
-   switches to the other way round, Tab switches between the inner and outer side, and Esc cancels.
-   Start and end points can be in the middle of an edge. As in CAD, the cursor snaps to corners of the
-   border (square), to points where a material interface or an imported line meets it (X) and to edge
-   midpoints (triangle); the box next to the cursor names the snap. Edges without a condition are
-   adiabatic (symmetry / model section). EN ISO 10077-2 uses the reduced interior resistance (Rsi 0.20)
-   only in corners and along the frame's inner side; flat interior surfaces keep Rsi 0.13.
+5. **Boundary Condition** (as in Flixo). Pick a condition in the Boundary tab (folders Interior,
+   Exterior, Special, Additional) and click a corner of the outline: a small square marks the point and
+   the condition runs **counter-clockwise** from it to the next point on the same outline (one point
+   alone covers the whole outline). While you move, the stretch the next click covers is previewed.
+   Click a point again to change its condition, right-click to delete it. Typical frame section:
+   *Interior, frame* on the room side, *Symmetry/Model section* at the cut ends, *Exterior, frame*
+   outside. *Interior, frame* is Flixo's Window Frame type: Rsi 0.20 on the frame and on the
+   glazing/panel up to 30 mm from the frame, Rsi 0.13 on the rest (drawn in two colours). The cursor
+   snaps to corners, material interfaces and edge midpoints. Outlines without points stay adiabatic,
+   and the conditions follow the points when the geometry changes.
 6. **Calculate** (F5 or ▶). The Calculation window shows the status, the time, the progress and a
    protocol, and has a Stop button. You stay on the Model sheet. Each air cavity takes its thickness d
    along its own heat flow direction (EN ISO 10077-2), found from the temperature field.
@@ -129,8 +129,10 @@ status bar shows the current one and it is saved in the .blx file.
 | Frame result | Uf = (Φ/ΔT − Up·bp)/bf | **Uframe** = Φframe/(ΔT·bframe) over the interior frame surface up to the sight line |
 | Glazing result | – | **Uedge** = Φedge/(ΔT·63.5 mm) over the 63.5 mm (2.5 in) of glazing next to the sight line |
 
-Switching to NFRC adds the NFRC 100 boundary conditions to the Boundary tab (nothing is reassigned, so
-assign them to the interior and exterior sides); the template **Window frames (NFRC 100)** starts a
+Switching to NFRC adds the NFRC 100 boundary conditions to the Boundary tab and moves points on
+*Interior, frame* / *Exterior, frame* to *NFRC Interior, aluminium frame + glazing* / *NFRC 100 Exterior*.
+The NFRC interior conditions (one per frame type) give the frame surfaces the frame type's convection
+coefficient and the glazing surfaces ISO 15099 natural convection automatically, both with radiation; the template **Window frames (NFRC 100)** starts a
 project with them. Radiation is linearised per surface from the surface temperature and the emissivity
 of the material at the surface, so it is recalculated until the temperatures settle. Blixo finds the
 sight line itself: the interior surface is frame up to where it meets the glazing materials (the

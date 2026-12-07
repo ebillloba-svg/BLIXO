@@ -111,10 +111,14 @@ unventilated air cavities. The Model sheet opens.</li>
 sight line and give its materials the "Glazing" category.</li>
 <li><b>Materials.</b> <b>Assign Properties</b> (<kbd>M</kbd>): pick aluminium, polyamide, EPDM, glass,
 etc. in the Materials list and click the domains. Check that nothing is left as <i>Undefined material</i>.</li>
-<li><b>Boundary conditions.</b> <b>Boundary condition</b> (<kbd>B</kbd>): inner side start point and end
-point, then outer side start point and end point. EN ISO uses Rsi 0.13 (0.20 in the frame corners) and
-Rse 0.04; NFRC uses the NFRC 100 interior and exterior conditions. Edges without a condition are
-adiabatic (the cut ends).</li>
+<li><b>Boundary conditions</b> (as in Flixo). Select the <b>Boundary condition</b> tool (<kbd>B</kbd>), pick a
+condition in the Boundary tab and click a corner of the outline: the condition runs counter-clockwise from
+that point to the next point. For a typical frame section: <i>Interior, frame</i> at the inner end of the
+room-side face, <i>Symmetry/Model section</i> at the start of the cut end, <i>Exterior, frame</i> at the
+outer end of the cut, and <i>Symmetry/Model section</i> again at the start of the glazing cut. <i>Interior,
+frame</i> is the Window Frame type: Rsi 0.20 on the frame and on the glass/panel up to 30 mm from the frame,
+Rsi 0.13 on the rest (drawn in two colours). NFRC 100: use <i>NFRC Interior, &lt;frame type&gt; + glazing</i>
+(the glazing gets natural convection by itself) and <i>NFRC 100 Exterior</i>.</li>
 <li><b>Check.</b> <b>Tools → Check model</b> and fix what it lists.</li>
 <li><b>Calculate</b> (<kbd>F5</kbd>) and wait until the Calculation window says it is finished.</li>
 <li><b>Read the U-value.</b> <b>Go to the report</b> (<kbd>F6</kbd>). On Report 3 select the U-value object
@@ -188,8 +192,9 @@ step: <kbd>blixo window-report project.bwr -o report.pdf</kbd>.</p>
 Every closed area becomes a domain; chambers inside the profile become <i>Unventilated air cavity</i>.</li>
 <li><b>Assign Properties</b> (<kbd>M</kbd>): pick a material in the Materials list and click the domains.
 Double-click a database material to add it to the project.</li>
-<li><b>Boundary Condition</b> (<kbd>B</kbd>): click the start and end point of the <b>inner</b> side on the
-border, then the start and end point of the <b>outer</b> side. Edges without a condition are adiabatic.</li>
+<li><b>Boundary Condition</b> (<kbd>B</kbd>): pick a condition in the Boundary tab and click a corner of the
+outline. Each point's condition runs counter-clockwise to the next point; one point alone covers the whole
+outline. Click a point again to change its condition, right-click to delete it.</li>
 <li><b>Calculate</b> (<kbd>F5</kbd>). The Calculation window shows the progress and the protocol.</li>
 <li><b>Go to the report</b> (<kbd>F6</kbd>). Report 3 shows Uf = (Φ/ΔT − Up·bp)/bf with bf and bp drawn.
 Use the <b>U-value…</b> tool to change the type (Uf, Um, Ut, Utj, U, Up), the panel and the frame width.</li>
@@ -244,18 +249,37 @@ polyamide grade of the thermal break). The result is only as good as the λ valu
 """),
     ("Boundary conditions", """
 <h2>Boundary conditions</h2>
-<p>Choose the condition in the Boundary tab (or in the box next to the cursor), then use the
-<b>Boundary condition</b> tool (<kbd>B</kbd>): inner side start and end point, outer side start and end
-point. Right-click reverses the direction, <kbd>Tab</kbd> switches between inner and outer side, <kbd>Esc</kbd>
-cancels. The cursor snaps to corners, material interfaces and edge midpoints.</p>
+<p>Boundary conditions work as in Flixo, with <b>points</b> on the outline:</p>
+<ol>
+<li>Select the <b>Boundary condition</b> tool (<kbd>B</kbd>). The Boundary tab opens on the left.</li>
+<li>Pick a condition in the Boundary tab (or in the box next to the cursor).</li>
+<li>Click a corner of the outline. A small square in the condition's colour marks the point. The condition
+runs <b>counter-clockwise</b> from this point to the next point on the same outline; while you move the
+cursor the stretch the next click would cover is shown. One point alone covers the whole outline.</li>
+<li>Pick the next condition and click the corner where it starts, and so on round the section.</li>
+<li>Click an existing point to give it the selected condition; right-click a point to delete it.
+Ctrl+Z undoes. When you edit the geometry the conditions follow the points.</li>
+</ol>
+<p>The cursor snaps to corners, material interfaces and edge midpoints. Outlines without points stay
+adiabatic.</p>
+<p>The Boundary tab has Flixo's folders:</p>
 <table>
-<tr><th>Preset</th><th>Values</th></tr>
-<tr><td>EN ISO 10077-2 interior</td><td>20 °C, Rsi 0.13 (0.20 in corners and along the frame's inner side)</td></tr>
-<tr><td>EN ISO 10077-2 exterior</td><td>0 °C, Rse 0.04</td></tr>
-<tr><td>EN ISO 6946 / 13788</td><td>Wall and condensation presets</td></tr>
-<tr><td>NFRC 100</td><td>21 °C inside / −18 °C outside, film coefficients plus radiation per surface</td></tr>
-<tr><td>Others</td><td>Fixed temperature, fixed heat flux, adiabatic</td></tr>
+<tr><th>Folder</th><th>Conditions</th></tr>
+<tr><td>Interior</td><td><b>Interior, frame</b> (20 °C, Window Frame type: Rsi 0.20 on the frame and on the
+glass/panel up to 30 mm from the frame, Rsi 0.13 on the rest, drawn green and red); <b>Interior, normal</b>
+(20 °C, Rsi 0.13). NFRC 100: <b>NFRC Interior, &lt;frame type&gt; + glazing</b> (21 °C, the frame type's
+convection coefficient on the frame, ISO 15099 natural convection on the glazing surfaces automatically,
+radiation on both)</td></tr>
+<tr><td>Exterior</td><td><b>Exterior, frame</b> and <b>Exterior, normal</b> (0 °C, Rse 0.04); NFRC 100:
+<b>NFRC 100 Exterior</b> (−18 °C, h 26 + radiation)</td></tr>
+<tr><td>Special</td><td><b>Symmetry/Model section</b> (adiabatic cut), <b>Source</b> (fixed heat flux),
+Adiabatic</td></tr>
+<tr><td>Additional</td><td>EN ISO 6946/13788 presets, the separate frame normal/reduced conditions, the
+separate NFRC frame and glazing conditions</td></tr>
 </table>
+<p>The reduced distance (30 mm) and the two resistances of a Window Frame condition can be edited in the
+condition's properties. Switching the calculation standard moves points on <i>Interior, frame</i> /
+<i>Exterior, frame</i> to the NFRC interior/exterior conditions and back.</p>
 <p>A boundary condition can carry a <b>U-value tag</b> so that U and ψ are reported for that part of the
 border with its projected length.</p>
 """),
@@ -273,7 +297,9 @@ border with its projected length.</p>
 <h3>NFRC 100 procedure</h3>
 <ol>
 <li>Start from <b>File → New from template → Window frames (NFRC 100)</b>, or switch an existing project
-in <b>Tools → Calculation standard → NFRC 100</b> and assign the NFRC boundary conditions.</li>
+in <b>Tools → Calculation standard → NFRC 100</b>. Place the boundary condition points: <i>NFRC Interior,
+&lt;frame type&gt; + glazing</i> on the room side (frame and glass in one go), <i>NFRC 100 Exterior</i> outside,
+<i>Symmetry/Model section</i> at the cut ends.</li>
 <li>Model the real glazing, at least 63.5 mm past the sight line. Give glass and spacer materials of the
 "Glazing" category so Blixo finds the sight line.</li>
 <li>Calculate. The <b>U-value…</b> tool has the types <i>Uframe</i> and <i>Uedge</i>.</li>
