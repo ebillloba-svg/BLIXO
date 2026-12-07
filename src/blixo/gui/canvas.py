@@ -279,6 +279,7 @@ class ModelCanvas(SheetCanvas):
     materialChosen = Signal(str)  # picked in the box next to the cursor
     bcChosen = Signal(str)
     toolChosen = Signal(str)  # the canvas changed tool by itself (Esc)
+    placeAt = Signal(float, float)  # the place tool (Insert → Glass unit) was clicked here
 
     TOOLS = ("select", "rect", "ellipse", "polygon", "fill", "paint", "cavity", "erase", "measure", "boundary")
 
@@ -308,6 +309,7 @@ class ModelCanvas(SheetCanvas):
         self._bflip = False
         self._bsnaps = None
         self._bsnap_kind = ""
+        self._placing = None  # place tool: [(colour, [(x, y), …])] relative to the anchor
         self.box = CursorBox(self.viewport())
         self.box.chosen.connect(self._box_chosen)
 
@@ -391,7 +393,11 @@ class ModelCanvas(SheetCanvas):
             "fill": "Click inside a closed area of the imported drawing to fill it with the current material.",
             "paint": "Assign Properties: click domains to give them the current material (choose it in the "
                      "Materials list or in the box next to the cursor).",
+            "place": "Click the position: the corner of the exterior glass face at the edge with the spacer. "
+                     "Corners and edges snap. Esc cancels.",
         }
+        if tool != "place":
+            self._placing = None
         self.message.emit(self._boundary_hint() if tool == "boundary" else hints.get(tool, ""))
         self.refresh()
 
@@ -444,6 +450,11 @@ class ModelCanvas(SheetCanvas):
             return
         sp = self.mapToScene(ev.position().toPoint())
         p, _ = self.snap(sp)
+        if self.tool == "place" and ev.button() == Qt.LeftButton:
+            self.placeAt.emit(p.x(), p.y())
+            self.set_tool("select")
+            self.toolChosen.emit("select")
+            return
         if self.tool == "select" and ev.button() == Qt.LeftButton:
             self._press_select(sp, p, ev)
         elif self.tool in ("rect", "ellipse") and ev.button() == Qt.LeftButton:
@@ -503,7 +514,7 @@ class ModelCanvas(SheetCanvas):
         if self._do_pan(ev):
             return
         sp = self.mapToScene(ev.position().toPoint())
-        p, kind = self.snap(sp) if self.tool in ("select", "rect", "ellipse", "polygon", "measure") else (sp, "")
+        p, kind = self.snap(sp) if self.tool in ("select", "rect", "ellipse", "polygon", "measure", "place") else (sp, "")
         self._cursor, self._snap_kind = p, kind
         if self.tool == "boundary":
             self._bhover = self._border_point(sp)
@@ -531,6 +542,10 @@ class ModelCanvas(SheetCanvas):
     def keyPressEvent(self, ev):
         k = ev.key()
         if k == Qt.Key_Escape:
+            if self.tool == "place":
+                self.set_tool("select")
+                self.toolChosen.emit("select")
+                return
             busy = bool(self._draft or self._drag or self._bstart is not None)
             self._draft = []
             self._drag = None
@@ -556,6 +571,12 @@ class ModelCanvas(SheetCanvas):
         self.viewport().update()
 
     # -------------------------------------------------------------- editing
+    def start_placing(self, shapes):
+        """Place tool: shapes [(colour, points relative to the anchor)] follow the cursor until a click."""
+        self.set_tool("place")
+        self._placing = shapes
+        self.viewport().update()
+
     def add_point(self, p: QPointF):
         if self.tool == "ellipse":
             self._draft.append((p.x(), p.y()))
@@ -1022,6 +1043,21 @@ class ModelCanvas(SheetCanvas):
                 for q in pts[1:]:
                     path.lineTo(QPointF(*q))
                 painter.drawPath(path)
+        if self.tool == "place" and self._placing and self._cursor is not None:
+            cx, cy = self._cursor.x(), self._cursor.y()
+            pen = QPen(QColor("#e0007a"), 1)
+            pen.setCosmetic(True)
+            painter.setPen(pen)
+            for colour, pts in self._placing:
+                c = QColor(colour)
+                c.setAlphaF(0.7)
+                painter.setBrush(QBrush(c))
+                path = QPainterPath(QPointF(cx + pts[0][0], cy + pts[0][1]))
+                for x, y in pts[1:]:
+                    path.lineTo(QPointF(cx + x, cy + y))
+                path.closeSubpath()
+                painter.drawPath(path)
+            _draw_snap_marker(painter, self._cursor, self._snap_kind or "edge", px)
         if self._measured and self.tool == "measure":
             pen = QPen(QColor("#e0512f"), 1.5, Qt.DashLine)
             pen.setCosmetic(True)

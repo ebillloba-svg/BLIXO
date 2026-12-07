@@ -249,7 +249,8 @@ class GlassPage(QWidget):
         self.table.itemChanged.connect(self._edited)
         lay.addWidget(self.table, 1)
         row = QHBoxLayout()
-        for text, fn in (("Add glass", self.add), ("Remove", self.remove),
+        for text, fn in (("Add glass", self.add), ("Add from glass library…", self.add_from_library),
+                         ("Import data sheet PDF…", self.import_pdf), ("Remove", self.remove),
                          ("Attach data sheet (PDF or picture)…", self.attach), ("Remove data sheet", self.detach)):
             b = QPushButton(text)
             b.clicked.connect(fn)
@@ -303,6 +304,41 @@ class GlassPage(QWidget):
         self.rep["glasses"].append(wr.new_glass(f"GL-{n:02d}"))
         self.load(self.rep)
         self.changed.emit()
+
+    def _next_name(self):
+        names = {g.get("name") for g in self.rep["glasses"]}
+        n = len(self.rep["glasses"]) + 1
+        while f"GL-{n:02d}" in names:
+            n += 1
+        return f"GL-{n:02d}"
+
+    def _add_unit(self, unit, lib):
+        from .glass_library import report_glass_from_unit
+        self.rep["glasses"].append(report_glass_from_unit(unit, lib, self.rep.get("standard"), self._next_name()))
+        self.load(self.rep)
+        self.table.selectRow(self.table.rowCount() - 1)
+        self.changed.emit()
+
+    def add_from_library(self):
+        from .glass_library import GlassLibraryDialog
+        dlg = GlassLibraryDialog(self, choose=True, standard=self.rep.get("standard"))
+        dlg.exec()
+        if dlg.chosen:
+            self._add_unit(dlg.chosen, dlg.lib)
+
+    def import_pdf(self):
+        """Read a supplier data sheet, keep it in the glass library and add it to the report."""
+        from .. import glazing as gz
+        from .glass_library import import_datasheet
+        lib = gz.load_library()
+        unit = import_datasheet(self, lib)
+        if unit:
+            lib["units"].insert(0, unit)
+            try:
+                gz.save_library(lib)
+            except OSError:
+                pass
+            self._add_unit(unit, lib)
 
     def remove(self):
         r = self.table.currentRow()
@@ -1058,7 +1094,9 @@ class WindowReportWindow(QMainWindow):
 
     # ---------------------------------------------------------------- files
     def _confirm(self):
-        if not self.dirty:
+        # a new report without glasses or windows has nothing worth saving (choosing the standard is not work)
+        blank = not self.rep.get("_path") and not self.rep["glasses"] and not self.rep["windows"]
+        if not self.dirty or blank:
             return True
         ans = QMessageBox.question(self, "Window report", "Save the changes to the window report?",
                                    QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)

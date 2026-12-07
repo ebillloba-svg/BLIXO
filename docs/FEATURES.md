@@ -23,6 +23,8 @@ commonly offer, based on their public documentation.
 | Results | NFRC frame and edge-of-glass U-factors (automatic sight line) | ✅ |
 | Results | NFRC total product U-factor Ut (frame, edge-of-glass, centre-of-glass area weighting) | ✅ (window report) |
 | Results | Whole-window Uw (EN ISO 10077-1) from Blixo frame sections, glass and spacer ψg | ✅ (window report) |
+| Materials | Glass library (panes, units, gases), EN 673 Ug, NFRC Ucog estimate, data sheet PDF import | ✅ |
+| Drawing | Insert glass unit (real glazing with spacer and seal, or EN ISO panel) | ✅ |
 | Output | Window thermal report PDF with glass data sheets, elevation, calculation sheet, section pages and editable recommendations | ✅ |
 | Solver | Quality mesh, adaptive refinement, error estimate | ✅ |
 | Solver | Validated against ISO 10211 case 2 | ✅ |

@@ -34,6 +34,11 @@ with temperature, isotherm, heat-flux and infrared-style plots and a PDF report.
   [Calculation standards](#calculation-standards).
 - **Window thermal report** (EN ISO 10077-1 Uw or NFRC 100 Ut): the whole window from your Blixo frame
   details, the glass and the spacer, as a complete PDF report. See [Window thermal report](#window-thermal-report).
+- **Glass library**: panes in the usual thicknesses (clear, extra clear, tinted, low-e, solar control,
+  laminated PVB / SentryGlas), single, double and triple units with air, argon or krypton, Ug after EN 673 and
+  an NFRC 100 Ucog estimate, all editable. Supplier data sheet PDFs are read (U, SHGC / g, VT, make-up) and
+  **Insert → Glass unit** puts a unit into the model as real glazing (panes, gas, spacer, seal) or as the
+  EN ISO 10077-2 panel.
 - **Open**: plain JSON project files (`.blx`), a command line for batch work and a Python API.
 
 ## Workflow

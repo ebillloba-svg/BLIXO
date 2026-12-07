@@ -106,8 +106,8 @@ same dialog, or <b>File → Open</b> for a Flixo .flx (then go straight to step 
 dimensions, text) in the Layers tab.</li>
 <li><b>Convert.</b> Press <b>DXF Conversion</b>. Every closed area becomes a domain and the chambers become
 unventilated air cavities. The Model sheet opens.</li>
-<li><b>Glazing or panel.</b> EN ISO: replace the glass by the insulation panel (λ 0.035) at the glass
-thickness, at least 190 mm long. NFRC: keep the real glazing (glass, spacer, gas) at least 63.5 mm past the
+<li><b>Glazing or panel.</b> Use <b>Insert → Glass unit…</b> (Ctrl+Shift+G). EN ISO: the insulation panel
+(λ 0.035) at the glass thickness, at least 190 mm long. NFRC: keep the real glazing (glass, spacer, gas) at least 63.5 mm past the
 sight line and give its materials the "Glazing" category.</li>
 <li><b>Materials.</b> <b>Assign Properties</b> (<kbd>M</kbd>): pick aluminium, polyamide, EPDM, glass,
 etc. in the Materials list and click the domains. Check that nothing is left as <i>Undefined material</i>.</li>
@@ -137,8 +137,10 @@ project, client, prepared by, date and reference; choose the cover logos (left, 
 cover background, the <b>letterhead</b> picture shown under every page and the calculation sheet
 background. Keep <i>Add the Blixo pages of each frame section</i> and <i>Add the recommendations</i>
 ticked.</li>
-<li><b>Glass types</b> page: <b>Add glass</b> for each glass; type name, make-up, thickness, U-value, SHGC
-and VT, then <b>Attach data sheet (PDF or picture)…</b>. The data sheets become the "Glass specs" pages.</li>
+<li><b>Glass types</b> page: <b>Import data sheet PDF…</b> reads the supplier sheet (U-value, SHGC, VT,
+make-up) and attaches it, <b>Add from glass library…</b> takes a unit from the library, or <b>Add glass</b>
+and type the values and <b>Attach data sheet (PDF or picture)…</b>. The data sheets become the "Glass
+specs" pages.</li>
 <li><b>Add a window type</b>: <b>Windows → Add window type</b>. Type the name (e.g. W01), description and
 system, the width and height, the column widths and row heights, and pick each pane's opening type in
 the panes table (or choose your own elevation picture). Watch the preview.</li>
@@ -340,6 +342,42 @@ the EN ISO 10077-1 tables:</p>
 <p>Choose <b>Manual ψ</b> to type the value from the spacer manufacturer's certificate (for example a
 ψ of 0.035 from a warm-edge data sheet, or your own calculation). For NFRC you can also take the edge
 value from the Blixo sections (Uedge) instead of the spacer.</p>
+"""),
+    ("Glass library and data sheets", """
+<h2>Glass library, glass data sheets and Insert → Glass unit</h2>
+<h3>Glass library (Tools → Glass library…)</h3>
+<p><b>Glass panes</b>: clear float 3–19 mm, extra clear, tinted, low-e soft and hard coat, solar control
+(double and triple silver), reflective, and laminated panes (PVB and SentryGlas, 6.38 to 21.52 mm). Every
+value (thickness, emissivity of each face, interlayer, VT, Tsol, manufacturer) is editable, and you can
+add your own panes.</p>
+<p><b>Glass units</b>: single, double and triple units built from the panes, with gaps of 6–24 mm filled with
+air, argon or krypton. Blixo calculates <b>Ug after EN 673</b> and estimates <b>Ucog for NFRC 100</b>, SHGC and
+VT; values you type (from the supplier) are used instead. <b>Turn pane</b> puts a pane's coating on the
+other side (a low-e on face 3 is the inner pane turned). The library is saved in your user folder and kept
+between versions.</p>
+<h3>Importing a supplier data sheet (PDF)</h3>
+<ol>
+<li>In the glass library press <b>Import data sheet PDF…</b> (or in the window report, Glass types →
+<b>Import data sheet PDF…</b>).</li>
+<li>Blixo reads the U-values (EN 673 Ug, NFRC winter / summer), SHGC or g, light transmittance, shading
+coefficient, thickness, panes, gap and gas from the text of the PDF. Tested with Guardian, AGC and Saudi
+American Glass sheets.</li>
+<li>Check the values in the window that opens, choose which U-value to use and correct anything that is
+wrong, then <b>Save</b>. The PDF is attached to the glass and goes into the report under "Glass specs".</li>
+</ol>
+<p class="note">A scanned data sheet (a picture inside the PDF) has no text to read: type the values, the
+PDF is still attached.</p>
+<h3>Insert → Glass unit… (Ctrl+Shift+G)</h3>
+<ol>
+<li>Choose the unit (or open the library), the visible length (190 mm for EN ISO 10077-2), and the model:
+<b>Real glazing</b> (panes, gas gaps as equivalent solids from EN 673 / ISO 15099, spacer and secondary seal;
+for NFRC 100 and the glass edge ψ) or <b>Insulation panel</b> λ 0.035 of the unit thickness (EN ISO 10077-2
+frame Uf).</li>
+<li>Choose the orientation, the exterior side and the edge where the spacer is.</li>
+<li>Click the position in the drawing: the corner of the exterior glass face at the spacer edge (corners
+and edges snap), or type the coordinates.</li>
+<li>Then assign the boundary conditions to the exposed glass faces and calculate as usual.</li>
+</ol>
 """),
     ("Recommendations", """
 <h2>Improvement recommendations</h2>

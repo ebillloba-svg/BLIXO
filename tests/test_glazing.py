@@ -1,0 +1,134 @@
+"""Glass library: EN 673 Ug, NFRC Ucog estimate, data sheet reading, model shapes and the dialogs."""
+import os
+
+import pytest
+
+from blixo import glazing as gz
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
+@pytest.fixture
+def lib(tmp_path, monkeypatch):
+    monkeypatch.setattr(gz, "library_path", lambda: tmp_path / "glass_library.json")
+    return gz.load_library()
+
+
+def _unit(lib, name):
+    return next(u for u in lib["units"] if u["name"] == name)
+
+
+def test_en673_known_values(lib):
+    assert gz.ug_en673(_unit(lib, "Double clear 4/16/4 air"), lib, rounded=True) in (2.7, 2.8)
+    assert gz.ug_en673(_unit(lib, "Double low-e 4/16 Ar/4"), lib, rounded=True) == pytest.approx(1.1)
+    assert gz.ug_en673(_unit(lib, "Triple low-e 4/16 Ar/4/16 Ar/4"), lib, rounded=True) == pytest.approx(0.6)
+    assert gz.ug_en673(_unit(lib, "Single clear 6 mm"), lib) == pytest.approx(5.8, abs=0.1)
+
+
+def test_nfrc_ucog_estimate(lib):
+    single = gz.ucog_nfrc(_unit(lib, "Single clear 6 mm"), lib)
+    double = gz.ucog_nfrc(_unit(lib, "Double clear 4/12/4 air"), lib)
+    lowe = gz.ucog_nfrc(_unit(lib, "Double low-e 6/16 Ar/6"), lib)
+    assert single == pytest.approx(5.85, abs=0.25)   # WINDOW: about 1.03 Btu/h·ft²·°F
+    assert double == pytest.approx(2.73, abs=0.15)   # about 0.48
+    assert 1.2 < lowe < 1.6
+
+
+def test_library_has_thicknesses_and_round_trips(lib, tmp_path):
+    clear = sorted(g["thickness"] for g in lib["glasses"] if g["type"] == "clear")
+    assert clear == [3, 4, 5, 6, 8, 10, 12, 15, 19]
+    assert any(g["type"] == "laminated" and g["interlayer_type"].startswith("Sentry") for g in lib["glasses"])
+    lib["units"][0]["ug"] = 0.99
+    gone = lib["units"].pop(1)["name"]
+    lib["deleted"] = [gone]
+    gz.save_library(lib)
+    back = gz.load_library()
+    assert back["units"][0]["ug"] == 0.99
+    assert gone not in {u["name"] for u in back["units"]}
+
+
+SAG = """Shading Coefficient - EN 410 0.23
+Summer U Value (W/m2K) - EN 673 1.10
+Visible Light - EN 410
+Transmittance % 34
+Solar Heat Gain Coefficient 0.20
+Inner Pane 14.28MM (66.6) CLEAR HEAT STRENGTHENED
+Outer Pane 8MM GREY ON CLEAR FULLY
+Air Space 16MM AIRSPACE (ARGON)
+Glass Reference: GL - 03
+"""
+AGC = """Visible transmittance : Tvis 0.47
+Solar heat gain coefficient : SHGC 0.25
+Thermal transmittance - NFRC 100-2010
+U–factor (winter/night) : [W/(m².K)] 1.62
+U–factor (summer/day) : [W/(m².K)] 1.26
+U–factor (winter/night) : [Btu/(h.ft².F)] 0.29
+Nominal thickness : [mm] 43.0
+Heat strengthened 2 16 mm Air 100% 3 Laminated
+"""
+TABLE = """6mm HD Grey + 12AS + 6mm Clear
+Solar Heat Gain Coefficient (SHGC)  U-Value Summer Day (W/m²·K)
+18 12 13 15 14 0.27 2.542
+Calculation Standard: NFRC 2010
+GAP 1 100% Air, 12mm
+Thickness = 1/4" (6mm)
+Thickness = 1/4" (6mm)
+Shading Coefficient (sc) is Solar Factor divided by 0.87. It is a measure of the solar heat gain
+"""
+
+
+def test_parse_supplier_datasheets(lib):
+    a = gz.parse_datasheet(SAG)
+    assert (a["u_en673"], a["shgc"], a["vt"], a["sc"], a["gap"], a["gas"]) == (1.1, 0.2, 0.34, 0.23, 16, "Argon 90%")
+    assert a["panes"] == [8.0, 14.28] and a["name"] == "GL - 03"
+    b = gz.parse_datasheet(AGC)
+    assert (b["u_winter"], b["u_summer"], b["shgc"], b["vt"], b["thickness"]) == (1.62, 1.26, 0.25, 0.47, 43.0)
+    c = gz.parse_datasheet(TABLE)
+    assert (c["shgc"], c["u_candidates"][0][1], c["gap"], c["panes"]) == (0.27, 2.542, 12.0, [6.0, 6.0])
+    assert "sc" not in c  # the glossary sentence is not a value
+    u = gz.unit_from_datasheet(a, lib)
+    assert gz.makeup(u, lib).startswith("8 / 16 Ar / ") and u["ug"] == 1.1 and u["shgc"] == 0.2
+
+
+def test_unit_shapes(lib):
+    u = _unit(lib, "Double low-e 6/16 Ar/6")
+    mats, shapes = gz.unit_shapes(u, lib, length=190, spacer="Aluminium")
+    assert max(s[3] for s in shapes) == pytest.approx(28.0)
+    gas = [m for m in mats if m.startswith("Gas gap")]
+    assert len(gas) == 1 and 0.01 < mats[gas[0]]["conductivity"] < 0.03
+    assert all(d["category"] == "Glazing" for d in mats.values())
+    pm, ps = gz.unit_shapes(u, lib, length=190, panel=True)
+    assert len(ps) == 1 and ps[0][3] == pytest.approx(28.0)
+    placed = gz.place_shapes(ps, 10, 20, "vertical", "right", "top")
+    xs = [p[0] for p in placed[0][1]]
+    ys = [p[1] for p in placed[0][1]]
+    assert (min(xs), max(xs), min(ys), max(ys)) == pytest.approx((-18, 10, -170, 20))
+
+
+def _app():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+def test_dialogs_and_insert(lib, monkeypatch):
+    _app()
+    from blixo.gui import glass_library as gl
+    dlg = gl.GlassLibraryDialog(choose=True)
+    assert dlg.list.count() == len(lib["units"])
+    dlg.editor.add_pane()  # triple from the first unit
+    assert "Glass" in dlg.editor.result.text() or "/" in dlg.editor.result.text()
+    dlg.reject()
+    ins = gl.InsertGlassDialog(standard="nfrc100")
+    ins.typed.setChecked(True)
+    prm = ins.params()
+    assert not prm["panel"] and prm["click"] is False
+    from blixo.gui.app import MainWindow
+    w = MainWindow()
+    w.set_standard("nfrc100")
+    assert w._confirm_discard()  # an empty project is not asked to be saved
+    mats, regions = gl.glass_unit_regions(prm, "nfrc100")
+    w._pending_glass = (mats, regions, "test")
+    w._place_glass(0, 0)
+    assert len(w.project.regions) == len(regions) and all(m in w.project.materials for m in mats)
+    w.dirty = False
+    w.close()

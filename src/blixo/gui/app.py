@@ -110,6 +110,8 @@ class MainWindow(QMainWindow):
             c.message.connect(lambda m: self.statusBar().showMessage(m, 10000))
             c.viewChanged.connect(self._update_zoom_label)
             c.toolChosen.connect(self._on_canvas_tool)
+        self.canvas.placeAt.connect(self._place_glass)
+        self._pending_glass = None
         self.canvas.materialChosen.connect(self._on_material_pick)
         self.canvas.bcChosen.connect(self._on_bc_pick)
         rc = self.report_canvas
@@ -342,6 +344,7 @@ class MainWindow(QMainWindow):
                  ("boundary", "Boundary condition", "B", "boundary"))
         for tool, text, key, ic in tools:
             act(m, f"tool_{tool}", text, lambda _=False, t=tool: self.set_tool(t), key, ic, True)
+        act(m, "insertglass", "Glass unit…", self.insert_glass_unit, "Ctrl+Shift+G", "rect")
         m.addSeparator()
         act(m, "insertdxf", "DXF drawing into this project…", self.insert_dxf, None, "import")
         rm = m.addMenu("Report object")
@@ -371,6 +374,7 @@ class MainWindow(QMainWindow):
         act(m, "convert", "DXF Conversion", self.convert_to_model, None, "convert")
         act(m, "psi", "ψ-value references…", self.edit_psi)
         act(m, "ucalc", "U-value calculator…", self._u_calculator)
+        act(m, "glasslib", "Glass library…", self.glass_library)
         act(m, "windowreport2", "Window thermal report (Uw / NFRC Ut)…", self.window_report)
         m.addSeparator()
         act(m, "check", "Check model", self.check_model, None, "check")
@@ -917,8 +921,13 @@ class MainWindow(QMainWindow):
         self.doc_tabs.setTabText(0, name + (" *" if self.dirty else ""))
         self.setWindowTitle(f"Blixo {__version__} — {name}{' *' if self.dirty else ''}")
 
+    def _is_blank(self):
+        """A new project with nothing drawn or imported: settings alone (such as the standard) are not work."""
+        p = self.project
+        return self.path is None and not p.regions and not p.import_lines and not p.assignments
+
     def _confirm_discard(self):
-        if not self.dirty:
+        if not self.dirty or self._is_blank():
             return True
         r = QMessageBox.question(self, "Blixo", "Save changes to the current project?",
                                  QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
@@ -1152,6 +1161,52 @@ class MainWindow(QMainWindow):
         self.import_canvas.zoom_fit()
         self.canvas.zoom_fit()
         self.statusBar().showMessage("Press DXF Conversion to turn the drawing into domains.", 15000)
+
+    # ---------------------------------------------------------------- glass
+    def glass_library(self):
+        from .glass_library import GlassLibraryDialog
+        GlassLibraryDialog(self, standard=self.project.standard).exec()
+
+    def insert_glass_unit(self):
+        from ..glazing import UnitError
+        from .glass_library import InsertGlassDialog, glass_unit_regions
+        dlg = InsertGlassDialog(self, self.project.standard)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        prm = dlg.params()
+        if prm["unit"] is None:
+            return
+        try:
+            mats, regions = glass_unit_regions(prm, self.project.standard)
+        except UnitError as e:
+            QMessageBox.warning(self, "Insert glass unit", str(e))
+            return
+        self._pending_glass = (mats, regions, prm["unit"]["name"])
+        if prm["click"]:
+            self.set_sheet("Model")
+            self.canvas.start_placing([(mats[m]["color"], pts) for m, pts in regions])
+        else:
+            self._place_glass(prm["x"], prm["y"])
+
+    def _place_glass(self, x, y):
+        if not self._pending_glass:
+            return
+        from ..model import Material
+        mats, regions, name = self._pending_glass
+        self._pending_glass = None
+        for mname, d in mats.items():
+            if mname not in self.project.materials:
+                self.project.add_material(Material(mname, d["conductivity"], category=d["category"],
+                                                   color=d["color"], emissivity=d["emissivity"],
+                                                   source="Glass library"))
+        first = len(self.project.regions)
+        for mname, pts in regions:
+            self.project.add_region(mname, [(x + px, y + py) for px, py in pts], name=name)
+        self.canvas.selected = list(range(first, len(self.project.regions)))
+        self.canvas.invalidate_faces()
+        self.commit("Insert glass unit")
+        self.statusBar().showMessage(f"Inserted the glass unit {name} ({len(regions)} domains). Assign the "
+                                     "boundary conditions to its exposed faces.", 10000)
 
     def insert_dxf(self):
         path, _ = QFileDialog.getOpenFileName(self, "Insert DXF drawing", self.settings.value("dxfdir", ""),
