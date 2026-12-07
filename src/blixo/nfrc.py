@@ -36,6 +36,9 @@ class NfrcResult:
     sight_lines: list = field(default_factory=list)  # mm along the axis
     glazing: list = field(default_factory=list)
     error: str = ""
+    u_cog: float = float("nan")  # W/(m²K), centre of glass: the glazing beyond the edge band
+    phi_cog: float = float("nan")
+    b_cog: float = 0.0  # mm, summed over the sides
 
     @property
     def ok(self) -> bool:
@@ -117,6 +120,14 @@ def nfrc_u_factors(project, res, spec: dict | None = None) -> NfrcResult | None:
     # edges lying exactly on the sight line with no projected length were counted for the frame
     phi_e = 0.0
     errors = []
+    phi_c, b_c = 0.0, 0.0
+    for side, sl in sides:
+        # centre of glass: from the end of the edge band to the end of the modelled glazing
+        ca, cb = (sl + edge_len, gmax) if side == "high" else (gmin, sl - edge_len)
+        if cb - ca > 1.0:
+            mask = (s0 >= sl - tol) if side == "high" else (s1 <= sl + tol)
+            phi_c += _flow_masked(s0, s1, flow, mask & is_glz, ca, cb, tol)
+            b_c += cb - ca
     for side, sl in sides:
         a, b = (sl, sl + edge_len) if side == "high" else (sl - edge_len, sl)
         if (side == "high" and gmax < b - 0.01) or (side == "low" and gmin > a + 0.01):
@@ -133,7 +144,9 @@ def nfrc_u_factors(project, res, spec: dict | None = None) -> NfrcResult | None:
     return NfrcResult(u_frame=u_f, u_edge=u_e, phi_frame=abs(phi_f), phi_edge=abs(phi_e), b_frame=bf,
                       edge=edge_len, sides=len(sides), delta_t=res.delta_t, axis=axis,
                       frame_range=(fmin, fmax), sight_lines=[sl for _, sl in sides], glazing=glazing,
-                      error=" ".join(errors))
+                      error=" ".join(errors),
+                      u_cog=abs(phi_c) / (res.delta_t * b_c / 1000.0) if b_c > 0 else nan,
+                      phi_cog=abs(phi_c) if b_c > 0 else nan, b_cog=b_c)
 
 
 def _flow_masked(s0, s1, flow, mask, a, b, tol):

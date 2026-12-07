@@ -264,8 +264,10 @@ class CursorBox(QFrame):
         self.adjustSize()
 
     def follow(self, pos):
-        """Move next to the cursor, but stay put while the cursor is close so the list can be reached."""
-        if self.isVisible() and self.geometry().adjusted(-60, -40, 40, 40).contains(pos.toPoint()):
+        """Move next to the cursor; stay put only while the cursor is on its way into the box (the
+        narrow gap between the cursor and the box, or the box itself), so the list can be reached but
+        a click on the drawing near the box never opens it."""
+        if self.isVisible() and self.geometry().adjusted(-20, -18, 0, 0).contains(pos.toPoint()):
             return
         x = min(int(pos.x()) + 18, max(0, self.parentWidget().width() - self.width() - 2))
         y = min(int(pos.y()) + 16, max(0, self.parentWidget().height() - self.height() - 2))
@@ -474,10 +476,12 @@ class ModelCanvas(SheetCanvas):
         elif self.tool == "paint" and ev.button() == Qt.LeftButton:
             hit = self.region_at(sp)
             if hit is not None and self.current_material:
+                same = self.project.regions[hit].material == self.current_material
                 self.project.regions[hit].material = self.current_material
                 self.selected = [hit]
                 self.refresh()
-                self.changed.emit("Material")
+                if not same:  # clicking a domain that already has the material is not an edit to undo
+                    self.changed.emit("Material")
                 self.selectionChanged.emit(self.selected)
         elif self.tool == "boundary":
             self._boundary_press(sp, ev.button())

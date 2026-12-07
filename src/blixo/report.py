@@ -45,6 +45,9 @@ def key_figures(project, res) -> list:
             if n.sides:
                 rows.append((f"NFRC edge-of-glass U-factor Uedge ({n.sides} × {n.edge:g} mm)",
                              f"{n.u_edge:.3f} W/(m²·K)"))
+            if n.b_cog:
+                rows.append((f"NFRC centre-of-glass U-factor Ucog (model, {n.b_cog:.0f} mm)",
+                             f"{n.u_cog:.3f} W/(m²·K)"))
         if n is not None and n.error:
             rows.append(("NFRC U-factors", n.error))
     rows.append(("Estimated discretisation error", f"{res.error_estimate:.2%}"))

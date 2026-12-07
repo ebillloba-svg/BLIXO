@@ -65,7 +65,9 @@ class DatasheetDialog(QDialog):
         for lab, v in info.get("u_candidates", []):
             self.u_pick.addItem(f"{lab}: {v:g} W/m²K", v)
         self.u_pick.addItem("Type the value", None)
-        self.u = QLineEdit(_t(info["u_candidates"][0][1]) if info.get("u_candidates") else "")
+        # Ug is an EN 673 value only; an NFRC U-factor goes to Ucog (an empty Ug is calculated)
+        self.u = QLineEdit(_t(gz.datasheet_ug(info)))
+        self.u.setPlaceholderText("empty: calculated after EN 673")
         self.u_pick.currentIndexChanged.connect(
             lambda i: self.u.setText(_t(self.u_pick.itemData(i))) if self.u_pick.itemData(i) is not None else None)
         self.ucog = QLineEdit(_t(info.get("u_winter")))
@@ -97,7 +99,16 @@ class DatasheetDialog(QDialog):
             n.setWordWrap(True)
             n.setStyleSheet("color:#8a5a00")
             lay.addWidget(n)
+        if info.get("layers"):
+            mk = QLabel("Make-up read from the sheet (outside → inside): " + " | ".join(
+                f"{x['t']:g} mm {x.get('desc') or x.get('gas', '')}" for x in info["layers"])
+                + ". Coated panes become low-e / solar control panes; check them in the library.")
+            mk.setWordWrap(True)
+            lay.addWidget(mk)
         bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        for b in bb.buttons():  # Enter in a field must not save the unit unseen
+            b.setAutoDefault(False)
+            b.setDefault(False)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
@@ -107,6 +118,10 @@ class DatasheetDialog(QDialog):
         info.update(gap=_f(self.gap.text()), gas=self.gas.currentText(), thickness=_f(self.thick.text()))
         panes = [_f(x) for x in self.panes.text().replace("+", "/").split("/") if _f(x)]
         info["panes"] = panes
+        read = [x["t"] for x in info.get("layers", []) if x["kind"] == "glass"]
+        gaps = [x["t"] for x in info.get("layers", []) if x["kind"] == "gap"]
+        if info.get("layers") and (panes != read or (info.get("gap") and gaps and info["gap"] != gaps[0])):
+            info.pop("layers")  # the user changed the make-up: build it from the fields
         info = {k: v for k, v in info.items() if v not in (None, [])}
         u = gz.unit_from_datasheet(info, self.lib, self.name.text().strip())
         u.update(description=self.makeup.text().strip(), ug=_f(self.u.text()), ucog=_f(self.ucog.text()),
@@ -754,6 +769,22 @@ class GlassLibraryDialog(QDialog):
     def import_pdf(self):
         u = import_datasheet(self, self.lib)
         if u:
+            same = [x for x in self.lib["units"] if (x.get("datasheet") or {}).get("name")
+                    and x["datasheet"]["name"] == (u.get("datasheet") or {}).get("name")]
+            if same:
+                box = QMessageBox(QMessageBox.Question, "Glass data sheet",
+                                  f"This data sheet was imported before as \"{same[0]['name']}\".",
+                                  parent=self)
+                rep = box.addButton("Replace it", QMessageBox.AcceptRole)
+                box.addButton("Keep both", QMessageBox.ActionRole)
+                cancel = box.addButton(QMessageBox.Cancel)
+                box.exec()
+                if box.clickedButton() is cancel:
+                    return
+                if box.clickedButton() is rep:
+                    for x in same:
+                        self.lib["units"].remove(x)
+                    u["name"] = gz.unique_name(same[0]["name"], [x["name"] for x in self.lib["units"]])
             self.lib["units"].insert(0, u)
             self.search.clear()
             self._fill(select=u)

@@ -613,7 +613,10 @@ class MainWindow(QMainWindow):
             if dlg.exec() != QDialog.Accepted:
                 return
             spec = dlg.spec()
-            # the latest U-value also drives the frame dimensions and the results table
+            # the latest U-value also drives the frame dimensions and the results table; the U-value
+            # objects already on the pages keep their own settings
+            from ..reportpages import freeze_uvalue_items
+            freeze_uvalue_items(self.project)
             self.project.frame = dict(spec)
             self._report_context()
             choice = dlg.choice()
@@ -700,6 +703,8 @@ class MainWindow(QMainWindow):
         dlg.bold.setChecked(bool(d.get("bold")))
         if dlg.exec() != QDialog.Accepted:
             return
+        from ..reportpages import freeze_uvalue_items
+        freeze_uvalue_items(self.project)
         d["calc"] = dlg.spec()
         if d.get("type") == "value":
             d["kind"] = "u_panel" if d["calc"].get("type") == "up" else "u_frame"
@@ -707,6 +712,7 @@ class MainWindow(QMainWindow):
         self.project.frame = dict(d["calc"])
         self._report_context()
         self._on_report_edit("U-value")
+        self._on_report_selection(d)  # the Properties show the new type
 
     def frame_materials(self):
         if not self.project.regions:
@@ -848,9 +854,13 @@ class MainWindow(QMainWindow):
             # Flixo: the conditions follow the points when the geometry changes
             from ..bcpoints import apply_points
             apply_points(self.project)
+        state = self._snapshot()
+        if state == self._state:  # nothing changed: no empty undo step (Undo would seem to do nothing)
+            self._refresh_panels()
+            return
         self.undo_stack.append(self._state)
         self.redo_stack.clear()
-        self._state = self._snapshot()
+        self._state = state
         self.dirty = True
         self.res = None
         self._set_title()
@@ -905,9 +915,14 @@ class MainWindow(QMainWindow):
             self._set_title()
             return
         apply_standard(self.project, key)
+        from ..reportpages import adapt_reports
+        adapt_reports(self.project, key)  # the U-value page becomes the page of the new standard
         for c in (self.canvas, self.import_canvas):
             c.default_bc(force=True)
         self.commit("Calculation standard")
+        self._report_context()
+        if self.sheet() not in FIXED_SHEETS:
+            QTimer.singleShot(0, self.report_canvas.refresh_items)
         msg = f"Calculation standard: {label(key)}."
         if key == NFRC100:
             msg += (" The NFRC 100 boundary conditions are in the Boundary tab (21 °C inside, −18 °C outside); the "

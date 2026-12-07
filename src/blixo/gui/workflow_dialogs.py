@@ -301,7 +301,7 @@ class UValueDialog(QDialog):
 
     def _update(self, *_):
         kind = self.type.currentData()
-        nfrc = kind in ("nfrc_frame", "nfrc_edge")
+        nfrc = kind in ("nfrc_frame", "nfrc_edge", "nfrc_cog")
         one = kind == "u1" or nfrc
         self._bf_label.setText("Width b:" if kind == "u1" else "Frame width bf:")
         for w in (self.subkind, self.panel, self.bp_mode, self.bp, self.up_mode, self.up, self.list):
@@ -325,7 +325,8 @@ class UValueDialog(QDialog):
             if kind == "up":
                 txt = f"Up = {fr.u_panel:.3f} W/(m²·K)  (d = {fr.d_panel:.2f} mm, λ = {fr.lambda_panel:g})"
             elif nfrc:
-                part = "frame surface up to the sight line" if kind == "nfrc_frame" else "edge-of-glass band(s)"
+                part = {"nfrc_frame": "frame surface up to the sight line", "nfrc_edge": "edge-of-glass band(s)",
+                        "nfrc_cog": "glazing beyond the edge-of-glass band(s) (centre of glass)"}[kind]
                 txt = (f"{fr.symbol} = {fr.phi:.3f} / ({fr.delta_t:.1f} · {fr.b_frame / 1000:.4f}) = "
                        f"{fr.u_frame:.3f} W/(m²·K)\nHeat flow through the interior {part}, glazing: "
                        f"{fr.panel_material} (NFRC 100)")

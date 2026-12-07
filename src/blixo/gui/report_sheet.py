@@ -204,7 +204,7 @@ SCALE_CMAP = "jet"
 
 def _frame_dimensions(ax, ctx):
     fr = ctx.frame
-    if fr is None or fr.error or fr.kind in ("u1", "up", "nfrc_frame", "nfrc_edge"):
+    if fr is None or fr.error or fr.kind in ("u1", "up", "nfrc_frame", "nfrc_edge", "nfrc_cog"):
         return
     px0, py0, px1, py1 = fr.panel_box
     fx0, fy0, fx1, fy1 = fr.frame_box
@@ -433,8 +433,9 @@ def _paint_frame_formula(painter, rect, ctx, spec=None):
                                          f"{fr.rse:.2f}", size)
         _plain(painter, x, cy, f"= {fr.u_panel:.3f} W/(m²·K)", size, True)
         return
-    if fr.kind in ("nfrc_frame", "nfrc_edge"):
-        part, width = ("Φframe", "bframe") if fr.kind == "nfrc_frame" else ("Φedge", "bedge")
+    if fr.kind in ("nfrc_frame", "nfrc_edge", "nfrc_cog"):
+        part, width = {"nfrc_frame": ("Φframe", "bframe"), "nfrc_edge": ("Φedge", "bedge"),
+                       "nfrc_cog": ("Φcog", "bcog")}[fr.kind]
         x = _fraction(painter, x, cy, part, f"ΔT · {width}", size)
         x = _plain(painter, x, cy, "=", size)
         x = _fraction(painter, x, cy, f"{fr.phi:.3f}", f"{fr.delta_t:.1f} · {fr.b_frame / 1000:.4f}", size)

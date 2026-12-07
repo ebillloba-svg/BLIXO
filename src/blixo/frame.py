@@ -66,8 +66,9 @@ U_TYPES = {
     "up": ("Up", "Up – panel, one-dimensional"),
     "nfrc_frame": ("Uframe", "Uframe – frame U-factor (NFRC 100)"),
     "nfrc_edge": ("Uedge", "Uedge – edge-of-glass U-factor (NFRC 100)"),
+    "nfrc_cog": ("Ucog", "Ucog – centre-of-glass U-factor (NFRC 100, from the model)"),
 }
-NFRC_KINDS = ("nfrc_frame", "nfrc_edge")
+NFRC_KINDS = ("nfrc_frame", "nfrc_edge", "nfrc_cog")
 # where the panel sits next to the frame; "auto" counts every side that has panel
 SUBKINDS = {"auto": "Automatic (every side with panel)", "low": "Panel left / below the frame",
             "high": "Panel right / above the frame"}
@@ -145,15 +146,21 @@ def _nfrc(project, res, spec, kind) -> FrameResult | None:
     if n is None:
         return None
     errors = [n.error] if n.error else []
-    if kind == "nfrc_edge" and not n.sides and not errors:
+    if kind in ("nfrc_edge", "nfrc_cog") and not n.sides and not errors:
         errors.append("There is no glazing beside the frame on the interior surface, so there is no edge of glass.")
+    if kind == "nfrc_cog" and not errors and not n.b_cog:
+        errors.append(f"The glazing ends within the {n.edge:g} mm edge band: model it longer to get the centre of "
+                      f"glass.")
     edge = kind == "nfrc_edge"
     lo, hi = n.frame_range
     box = (lo, 0.0, hi, 0.0) if n.axis == "x" else (0.0, lo, 0.0, hi)
-    return FrameResult(phi=n.phi_edge if edge else n.phi_frame, delta_t=n.delta_t, u_panel=float("nan"),
-                       b_panel=0.0, b_frame=(n.edge * n.sides) if edge else n.b_frame, d_panel=0.0,
+    phi, b, u = {"nfrc_frame": (n.phi_frame, n.b_frame, n.u_frame),
+                 "nfrc_edge": (n.phi_edge, n.edge * n.sides, n.u_edge),
+                 "nfrc_cog": (n.phi_cog, n.b_cog, n.u_cog)}[kind]
+    return FrameResult(phi=phi, delta_t=n.delta_t, u_panel=float("nan"),
+                       b_panel=0.0, b_frame=b, d_panel=0.0,
                        lambda_panel=0.0, rsi=DEFAULT_RSI, rse=DEFAULT_RSE,
-                       u_frame=n.u_edge if edge else n.u_frame, axis="y" if n.axis == "x" else "x",
+                       u_frame=u, axis="y" if n.axis == "x" else "x",
                        panel_box=box, frame_box=box, frame_materials=[], panel_material=", ".join(n.glazing),
                        kind=kind, error=" ".join(errors))
 

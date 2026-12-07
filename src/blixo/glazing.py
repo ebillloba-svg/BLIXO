@@ -589,6 +589,58 @@ def _fraction(v):
     return round(v / 100.0, 3) if v > 1.0 else v
 
 
+_GAS_WORDS = re.compile(r"argon|krypton|xenon|\bair\b|\bgas\b|cavity|space|\bAr\b|\bKr\b", re.I)
+_SOLAR_WORDS = re.compile(r"stopray|cool-?lite|suncool|solarban|sunguard|ipasol|antelio|sunergy|xtreme|reflect|"
+                          r"solar\s*control|\bSKN\b|\bSKS\b|\bKN\s?\d|\bST\s?\d|vision-\d+\s*T", re.I)
+_LOWE_WORDS = re.compile(r"low[- ]?e|planitherm|iplus|climaguard|energy\s*n|ultra\s*n|top\s*n|optitherm|"
+                         r"neutralux|thermobel|clima\w*|silverstar|\blowe\b", re.I)
+_LAYER_ITEM = re.compile(r"(?:^|\s)(?:\d\s+)?(\d+(?:[.,]\d+)?)\s*mm\b\s*(.*?)"
+                         r"(?=\s\d\s+\d+(?:[.,]\d+)?\s*mm\b|\s*[+/|]|\s+-\s|$)", re.I)
+
+
+def _gas_name(desc: str) -> str:
+    d = desc.lower()
+    pct = re.search(r"(\d{2,3})\s*%", d)
+    if "krypton" in d or re.search(r"\bkr\b", d):
+        return "Krypton 90%"
+    if "argon" in d or re.search(r"\bar\b", d):
+        return "Argon 100%" if pct and pct.group(1) == "100" else "Argon 90%"
+    return "Air"
+
+
+def parse_layers(text: str) -> list:
+    """The make-up of a unit from a line of the data sheet: "1 8 mm Stopray … 2 16 mm Argon 90% 3 8 mm
+    Float Clear" or "6 mm Planitherm + 16 mm argon + 6 mm clear". Returns [{"kind": "glass", "t", "desc"}
+    or {"kind": "gap", "t", "gas", "desc"}] outside → inside, or [] when no line has glass/gap/glass."""
+    best = []
+    for line in text.replace("–", "-").splitlines():
+        if line.count("mm") < 3:
+            continue
+        items = []
+        for m in _LAYER_ITEM.finditer(line):
+            t = float(m.group(1).replace(",", "."))
+            desc = re.sub(r"\s+", " ", m.group(2)).strip(" ,;/")
+            if not 0.5 < t < 60:
+                continue
+            if _GAS_WORDS.search(desc) and not re.search(r"float|glass|clear|lami", desc, re.I):
+                items.append({"kind": "gap", "t": t, "gas": _gas_name(desc), "desc": desc})
+            else:
+                items.append({"kind": "glass", "t": t, "desc": desc})
+        ok = (len(items) >= 3 and len(items) % 2 == 1
+              and all(it["kind"] == ("glass" if k % 2 == 0 else "gap") for k, it in enumerate(items)))
+        if ok and len(items) > len(best):
+            best = items
+    return best
+
+
+def coating_of(desc: str):
+    """("solar" | "lowe" | None, face number or None) of a pane description."""
+    kind = "solar" if _SOLAR_WORDS.search(desc) else ("lowe" if _LOWE_WORDS.search(desc) else None)
+    m = re.search(r"pos(?:ition)?\.?\s*(\d)|(?:face|surface)\s*#?\s*(\d)|#\s*(\d)", desc, re.I)
+    face = int(next(g for g in m.groups() if g)) if m else None
+    return kind, face
+
+
 def parse_datasheet(text: str) -> dict:
     """Read the values of a glass performance data sheet (text of the PDF).
 
@@ -660,6 +712,13 @@ def parse_datasheet(text: str) -> dict:
             panes.append(float(mm.group(1).replace(",", ".")))
     if named:
         panes = [named[k] for k in ("outer", "middle", "inner") if k in named]
+    layers = parse_layers(t)
+    if layers:
+        out["layers"] = layers
+        panes = [x["t"] for x in layers if x["kind"] == "glass"]
+        gaps = [x for x in layers if x["kind"] == "gap"]
+        out["gap"], out["gas"] = gaps[0]["t"], gaps[0]["gas"]
+        out["makeup"] = " + ".join(f"{x['t']:g} {x['desc'] or x.get('gas', '')}".strip() for x in layers)
     if panes:
         out["panes"] = panes
     # a performance table with only the row of values (Guardian calculator): last two are SHGC and U
@@ -689,36 +748,72 @@ def parse_datasheet(text: str) -> dict:
     return {k: v for k, v in out.items() if v not in (None, [], "")}
 
 
-def unit_from_datasheet(info: dict, lib: dict, name: str = "") -> dict:
-    """A library unit from parsed data sheet values: a double unit with the gap and pane thicknesses
-    when they were found, and the sheet's U / SHGC / VT entered as the unit's values."""
-    panes = info.get("panes") or []
-    gap = info.get("gap")
-    layers = []
-    clear = {g["thickness"]: g["name"] for g in lib.get("glasses", []) if g["type"] == "clear"}
-    lam = {g["thickness"]: g["name"] for g in lib.get("glasses", []) if g["type"] == "laminated"}
+def datasheet_ug(info: dict):
+    """The EN 673 Ug of a data sheet, never an NFRC U-factor (those go to Ucog)."""
+    if info.get("u_en673") is not None:
+        return info["u_en673"]
+    if info.get("u_plain") is not None and info.get("standard") != "NFRC":
+        return info["u_plain"]
+    return None
 
-    def pick(t):
-        if abs(t - round(t)) > 0.05 and lam:  # 6.38, 13.52 … are laminated
-            return lam[min(lam, key=lambda x: abs(x - t))]
-        if t in clear:
-            return clear[t]
-        best = min(list(clear) + list(lam), key=lambda x: abs(x - t))
-        return clear.get(best) or lam[best]
-    if gap and len(panes) >= 2:
-        layers = [{"glass": pick(panes[0]), "flip": False}, {"gap": gap, "gas": info.get("gas", "Air")},
-                  {"glass": pick(panes[1]), "flip": False}]
-    elif gap and info.get("thickness"):
-        half = (info["thickness"] - gap) / 2
-        layers = [{"glass": pick(half), "flip": False}, {"gap": gap, "gas": info.get("gas", "Air")},
-                  {"glass": pick(half), "flip": False}]
+
+def unit_from_datasheet(info: dict, lib: dict, name: str = "") -> dict:
+    """A library unit from parsed data sheet values: the make-up when it was read (coated panes as
+    low-e / solar control panes, the coating on the face the sheet names), else a double unit from
+    the gap and pane thicknesses, with the sheet's U / SHGC / VT entered as the unit's values. Ug is
+    only an EN 673 value; an NFRC winter U-factor is the unit's Ucog."""
+    glasses = lib.get("glasses", [])
+
+    def nearest(kind_pred, t):
+        cands = [g for g in glasses if kind_pred(g)]
+        if not cands:
+            return None
+        return min(cands, key=lambda g: abs(g["thickness"] - t))["name"]
+
+    def plain(t):
+        if abs(t - round(t)) > 0.05:  # 6.38, 13.52 … are laminated
+            n = nearest(lambda g: g["type"] == "laminated", t)
+            if n:
+                return n
+        return nearest(lambda g: g["type"] == "clear", t) or nearest(lambda g: True, t)
+
+    def pane(t, desc="", k=0, n=2):
+        kind, face = coating_of(desc) if desc else (None, None)
+        if kind:
+            names = {"solar": ("Solar control low-e", "solar"), "lowe": ("Low-e soft coat", "lowe")}[kind]
+            g = nearest(lambda g: g["type"] == names[1] and g["name"].startswith(names[0])
+                        and "aminated" not in g["name"], t)
+            if g:
+                # pane k has faces 2k+1 (outside) and 2k+2 (inside); the coating is on face 2 of the pane
+                # (inside) unless the sheet puts it on its outside face, e.g. a low-e on face 3
+                if face is None:
+                    face = 2 * k + 2 if k < n - 1 else 2 * k + 1
+                return {"glass": g, "flip": face == 2 * k + 1}
+        return {"glass": plain(t), "flip": False}
+
+    layers = []
+    rows = info.get("layers") or []
+    if rows:
+        n = sum(1 for r in rows if r["kind"] == "glass")
+        k = 0
+        for r in rows:
+            if r["kind"] == "glass":
+                layers.append(pane(r["t"], r.get("desc", ""), k, n))
+                k += 1
+            else:
+                layers.append({"gap": r["t"], "gas": r.get("gas", "Air")})
     else:
-        layers = [{"glass": pick(info.get("thickness", 6.0)), "flip": False}]
-    cand = info.get("u_candidates") or []
-    u = cand[0][1] if cand else None
-    uc = info.get("u_winter")
+        panes = info.get("panes") or []
+        gap = info.get("gap")
+        if gap and len(panes) >= 2:
+            layers = [pane(panes[0]), {"gap": gap, "gas": info.get("gas", "Air")}, pane(panes[1], "", 1, 2)]
+        elif gap and info.get("thickness"):
+            half = (info["thickness"] - gap) / 2
+            layers = [pane(half), {"gap": gap, "gas": info.get("gas", "Air")}, pane(half, "", 1, 2)]
+        else:
+            layers = [pane(info.get("thickness", 6.0))]
     return new_unit(name or info.get("name") or info.get("makeup") or "Glass from data sheet", layers,
-                    description=info.get("makeup", ""), ug=u, ucog=uc,
+                    description=info.get("makeup", ""), ug=datasheet_ug(info), ucog=info.get("u_winter"),
                     shgc=info.get("shgc") or info.get("g"), vt=info.get("vt"), source="datasheet")
 
 

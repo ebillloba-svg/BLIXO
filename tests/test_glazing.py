@@ -193,3 +193,36 @@ def test_nfrc_gap_lambda_reproduces_the_unit_ucog():
     mats, _ = gz.unit_shapes(unit, lib, 200.0, "nfrc100")
     lam = next(m["conductivity"] for n, m in mats.items() if n.startswith("Gas gap"))
     assert abs(1.0 / (d["r_out"] + d["r_in"] + d["r_panes"] + 0.016 / lam) - d["u"]) < 0.01
+
+
+AGC_SHEET = """Calculated on 13 SEPTEMBER 2026 Country United Arab Emirates
+ 1 8 mm Stopray Vision-51T pos.2 Thermally toughened 2 16 mm Argon 90% 3 8 mm Float Clear Thermally toughened
+Visible transmittance : Tvis 0.49
+Solar heat gain coefficient : SHGC 0.25
+Thermal transmittance - NFRC 100-2010
+U-factor (winter/night) : [W/(m².K)] 1.39
+U-factor (summer/day) : [W/(m².K)] 1.01
+U-factor (winter/night) : [Btu/(h.ft².F)] 0.25
+Nominal thickness : [mm] 32.0
+"""
+
+
+def test_datasheet_makeup_coating_and_nfrc_u():
+    from blixo import glazing as gz
+    lib = gz.load_library()
+    info = gz.parse_datasheet(AGC_SHEET)
+    assert info["panes"] == [8.0, 8.0] and info["gap"] == 16.0 and info["gas"] == "Argon 90%"
+    assert "Stopray" in info["makeup"]
+    u = gz.unit_from_datasheet(info, lib, "AGC")
+    assert u["layers"][0]["glass"].startswith("Solar control low-e 8") and not u["layers"][0]["flip"]
+    assert u["layers"][2]["glass"] == "Clear float 8 mm"
+    assert u["ug"] is None and u["ucog"] == 1.39  # an NFRC U-factor is never an EN 673 Ug
+    assert abs(gz.ug_en673(u, lib) - 1.1) < 0.05
+
+
+def test_layer_lines_in_other_formats():
+    from blixo import glazing as gz
+    lib = gz.load_library()
+    u = gz.unit_from_datasheet({"layers": gz.parse_layers("6mm Clear / 12mm Air / 6mm Low-E (#3)")}, lib)
+    assert u["layers"][2]["glass"].startswith("Low-e soft coat 6") and u["layers"][2]["flip"]
+    assert len(gz.parse_layers("6 mm SKN 154 #2 - 16 mm Argon - 6 mm Clear")) == 3
