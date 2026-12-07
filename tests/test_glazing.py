@@ -175,3 +175,21 @@ def test_snap_anchor_closes_hairline_gap():
         (-17902.438, -7218.951)
     # nothing within tolerance: unchanged
     assert snap_anchor(pts, -17900.0, -7210.0) == (-17900.0, -7210.0)
+
+
+def test_nfrc_gap_lambda_reproduces_the_unit_ucog():
+    """As THERM with a WINDOW glazing system: the centre of glass of the model gives the NFRC U."""
+    from blixo import glazing as gz
+    lib = gz.load_library()
+    unit = dict(next(u for u in lib["units"] if u["name"] == "Double solar control 8/16 Ar/8"))
+    unit["ucog"] = 1.39
+    mats, shapes = gz.unit_shapes(unit, lib, 200.0, "nfrc100")
+    lam = next(m["conductivity"] for n, m in mats.items() if n.startswith("Gas gap"))
+    d = gz.ucog_nfrc_detail(unit, lib)
+    u = 1.0 / (d["r_out"] + d["r_in"] + d["r_panes"] + 0.016 / lam)
+    assert abs(u - 1.39) < 0.01
+    # without a data sheet value the model follows the estimate
+    unit["ucog"] = None
+    mats, _ = gz.unit_shapes(unit, lib, 200.0, "nfrc100")
+    lam = next(m["conductivity"] for n, m in mats.items() if n.startswith("Gas gap"))
+    assert abs(1.0 / (d["r_out"] + d["r_in"] + d["r_panes"] + 0.016 / lam) - d["u"]) < 0.01

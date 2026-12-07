@@ -243,12 +243,19 @@ def ucog_nfrc(unit: dict, lib: dict, height_m: float = 1.0) -> float:
     """Centre-of-glass U-factor under NFRC 100 winter conditions (21 °C / −18 °C, 26 W/m²K outside),
     iterated with ISO 15099 gas properties, gap Nusselt numbers, indoor natural convection and
     linearised radiation. An estimate: ratings come from WINDOW / the data sheet."""
+    return ucog_nfrc_detail(unit, lib, height_m)["u"]
+
+
+def ucog_nfrc_detail(unit: dict, lib: dict, height_m: float = 1.0) -> dict:
+    """ucog_nfrc with its parts: {"u", "r_out", "r_in", "r_panes", "r_gaps": [per gap]} in m²K/W."""
     from .cavity import natural_convection_h
     from .standards import NFRC_H_EXTERIOR, NFRC_T_EXTERIOR, NFRC_T_INTERIOR
     panes, gaps = resolve(unit, lib)
     ti, to = NFRC_T_INTERIOR, NFRC_T_EXTERIOR
     u = 2.0
+    r_gaps, r_out, r_in = [], 0.0, 0.0
     for _ in range(60):
+        r_gaps = []
         q = u * (ti - to)
         # walk from outside: exterior film, then layers
         e_out, e_in = panes[0]["faces"][0], panes[-1]["faces"][1]
@@ -256,6 +263,7 @@ def ucog_nfrc(unit: dict, lib: dict, height_m: float = 1.0) -> float:
         r = 1.0 / (NFRC_H_EXTERIOR + e_out * SIGMA * ((t_s1 + 273.15) ** 2 + (to + 273.15) ** 2)
                    * (t_s1 + to + 546.3))
         t = to + q * r
+        r_out = r
         for k, p in enumerate(panes):
             r += pane_resistance(p)
             t = to + q * r
@@ -268,16 +276,40 @@ def ucog_nfrc(unit: dict, lib: dict, height_m: float = 1.0) -> float:
                     h = (h_radiation_gap(p["faces"][1], panes[k + 1]["faces"][0], tm)
                          + h_gas_iso15099(gaps[k]["gap"], gas_mix(gaps[k]["gas"]), dt, tm, height_m))
                 r += 1.0 / h
+                r_gaps.append(1.0 / h)
                 t = to + q * r
         t_si = t
         hc = float(natural_convection_h(t_si, ti, height_m))
         hr = e_in * SIGMA * ((t_si + 273.15) ** 2 + (ti + 273.15) ** 2) * (t_si + ti + 546.3)
-        r += 1.0 / (hc + hr)
+        r_in = 1.0 / (hc + hr)
+        r += r_in
         new = 1.0 / r
         if abs(new - u) < 1e-6:
             break
         u = 0.5 * (u + new)
-    return u
+    return {"u": u, "r_out": r_out, "r_in": r_in, "r_panes": sum(pane_resistance(p) for p in panes),
+            "r_gaps": r_gaps}
+
+
+def nfrc_gap_lambdas(unit: dict, lib: dict) -> list | None:
+    """Equivalent conductivities of the gas gaps for an NFRC model, chosen (as THERM does with a
+    WINDOW glazing system) so that the centre of glass gives the unit's NFRC U-factor: the data sheet
+    value when there is one, else the estimate. Each gap keeps its share of the gas resistance."""
+    panes, gaps = resolve(unit, lib)
+    if not gaps:
+        return None
+    d = ucog_nfrc_detail(unit, lib)
+    target = unit.get("ucog")
+    try:
+        target = float(target) if target not in (None, "") else d["u"]
+    except (TypeError, ValueError):
+        target = d["u"]
+    r_gas = 1.0 / target - d["r_out"] - d["r_in"] - d["r_panes"]
+    total = sum(d["r_gaps"])
+    if target <= 0 or r_gas <= 0 or total <= 0:
+        return None
+    f = r_gas / total
+    return [g["gap"] / 1000.0 / (rg * f) for g, rg in zip(gaps, d["r_gaps"])]
 
 
 _SHGC_TYPICAL = {"clear": 0.76, "extra_clear": 0.80, "laminated": 0.72, "lowe_hard": 0.70, "lowe": 0.62,
@@ -742,6 +774,7 @@ def unit_shapes(unit: dict, lib: dict, length: float = 190.0, standard: str = "i
     seal_name = f"{seal} (secondary seal)"
     u = 0.0
     n = len(panes)
+    nfrc_lams = nfrc_gap_lambdas(unit, lib) if standard == "nfrc100" else None
     for k, p in enumerate(panes):
         r = pane_resistance(p)
         lam_eff = p["thickness"] / 1000.0 / r
@@ -755,7 +788,11 @@ def unit_shapes(unit: dict, lib: dict, length: float = 190.0, standard: str = "i
         u += p["thickness"]
         if k < len(gaps):
             gp = gaps[k]
-            lam = gap_equivalent_lambda(gp["gap"], gp["gas"], p["faces"][1], panes[k + 1]["faces"][0], standard)
+            if nfrc_lams:
+                lam = nfrc_lams[k]
+            else:
+                lam = gap_equivalent_lambda(gp["gap"], gp["gas"], p["faces"][1], panes[k + 1]["faces"][0],
+                                            standard)
             gname = f"Gas gap {gp['gap']:g} mm {gp['gas']} (λeq {lam:.4f})"
             mats[gname] = {"conductivity": round(lam, 5), "emissivity": 0.9, "color": "#e6f4fb", "category": "Glazing"}
             v0 = seal_depth + spacer_height
