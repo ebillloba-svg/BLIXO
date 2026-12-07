@@ -232,12 +232,13 @@ def apply_points(project) -> int:
     placed = {id(pt) for *_, pt in rs}
     lost = sum(1 for pt in project.bc_points if id(pt) not in placed)
     used_loops = {id(lp) for lp, *_ in rs}
-    # keep assignments that are not on an outline with points
+    # keep assignments that are on an outline without points; drop those on an outline with points
+    # (regenerated below) and those no longer on any outline (the geometry changed under them)
     keep = []
     for a in project.assignments:
         mid = (0.5 * (a.p1[0] + a.p2[0]), 0.5 * (a.p1[1] + a.p2[1]))
-        on = any(lp.locate(mid)[1] < 1e-3 for lp in loops if id(lp) in used_loops)
-        if not on:
+        near = [lp for lp in loops if lp.locate(mid)[1] < 1e-3]
+        if near and not any(id(lp) in used_loops for lp in near):
             keep.append(a)
     polys = region_polygons(project)
     new = []

@@ -174,3 +174,14 @@ def test_canvas_places_points(tmp_path):
     assert len(w.project.bc_points) == 2
     w.dirty = False
     w.close()
+
+
+def test_assignments_inside_the_section_are_dropped():
+    """A domain added against an exposed face: the old condition on that face must go."""
+    p = _rect_project()
+    p.bc_points = [{"p": [W / 2, -72.82], "bc": FRAME_INTERIOR}]
+    apply_points(p)
+    p.add_rect("Softwood", W / 2, -104.82, W / 2 + 50, -72.82)
+    apply_points(p)
+    inner = [a for a in p.assignments if abs(a.p1[0] - W / 2) < 1e-9 and abs(a.p2[0] - W / 2) < 1e-9]
+    assert inner == []
