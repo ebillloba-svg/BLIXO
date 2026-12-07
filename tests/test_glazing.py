@@ -164,3 +164,14 @@ def test_window_report_library_spacer():
     assert wr.spacer_psi(w)[0] == pytest.approx(0.11) and wr.spacer_label(w) == "Aluminium box spacer"
     w["spacer"]["lib_psi"] = 0.041
     assert wr.spacer_psi(w) == (0.041, "Aluminium box spacer: manufacturer ψ (glass library)")
+
+
+def test_snap_anchor_closes_hairline_gap():
+    from blixo.glazing import snap_anchor
+    pts = [(-17902.438, -7218.951), (-17902.438, -7186.951), (-17950.0, -7300.0)]
+    assert snap_anchor(pts, -17902.44, -7218.95) == (-17902.438, -7218.951)
+    # each axis snaps on its own (no vertex at the exact corner)
+    assert snap_anchor([(-17902.438, -7200.0), (-17920.0, -7218.951)], -17902.44, -7218.95) == \
+        (-17902.438, -7218.951)
+    # nothing within tolerance: unchanged
+    assert snap_anchor(pts, -17900.0, -7210.0) == (-17900.0, -7210.0)

@@ -875,7 +875,7 @@ class InsertGlassDialog(QDialog):
         self.x, self.y = QDoubleSpinBox(), QDoubleSpinBox()
         for s in (self.x, self.y):
             s.setRange(-1e5, 1e5)
-            s.setDecimals(2)
+            s.setDecimals(3)
             xy.addWidget(s)
         f.addRow("Position", self.click)
         f.addRow(self.typed, xy)

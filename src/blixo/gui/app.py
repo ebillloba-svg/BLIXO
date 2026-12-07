@@ -1198,6 +1198,8 @@ class MainWindow(QMainWindow):
         from ..model import Material
         mats, regions, name = self._pending_glass
         self._pending_glass = None
+        from ..glazing import snap_anchor
+        x, y = snap_anchor((p for r in self.project.regions for p in r.points), x, y)
         for mname, d in mats.items():
             if mname not in self.project.materials:
                 self.project.add_material(Material(mname, d["conductivity"], category=d["category"],
@@ -1209,7 +1211,8 @@ class MainWindow(QMainWindow):
         self.canvas.selected = list(range(first, len(self.project.regions)))
         self.canvas.invalidate_faces()
         self.commit("Insert glass unit")
-        self.statusBar().showMessage(f"Inserted the glass unit {name} ({len(regions)} domains). Assign the "
+        self.statusBar().showMessage(f"Inserted the glass unit {name} ({len(regions)} domains) at "
+                                     f"x {x:.3f}, y {y:.3f} (snapped to the drawing). Assign the "
                                      "boundary conditions to its exposed faces.", 10000)
 
     def insert_dxf(self):

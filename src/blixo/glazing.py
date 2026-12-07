@@ -805,6 +805,23 @@ def place_shapes(shapes, x, y, orientation="vertical", exterior="left", edge="bo
     return out
 
 
+def snap_anchor(points, x, y, tol=0.5, reach=50.0):
+    """Snap the insert corner (x, y) onto the drawing: each axis moves to the nearest vertex
+    coordinate within tol, looking at vertices up to reach mm away. Typed coordinates have two
+    decimals and DXF points often three, so without this a hair-thin gap opens between the glass
+    and the frame and the glass edge becomes an exposed surface."""
+    bx = by = None
+    for px, py in points:
+        if math.hypot(px - x, py - y) > reach:
+            continue
+        dx, dy = abs(px - x), abs(py - y)
+        if dx <= tol and (bx is None or dx < abs(bx - x)):
+            bx = px
+        if dy <= tol and (by is None or dy < abs(by - y)):
+            by = py
+    return (x if bx is None else bx), (y if by is None else by)
+
+
 def fmt_u(v):
     return "–" if v in (None, "") else f"{float(v):.2f}"
 
