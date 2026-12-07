@@ -119,11 +119,57 @@ def new_glass(name="Clear float 6 mm", kind="clear", thickness=6.0, e1=EPS_UNCOA
             "interlayer_type": interlayer_type, "manufacturer": manufacturer, "notes": notes}
 
 
+SPACER_TYPES = {
+    "aluminium": "Aluminium",
+    "steel": "Galvanised steel",
+    "stainless": "Stainless steel",
+    "warm_hybrid": "Warm edge, stainless steel / polymer",
+    "warm_polymer": "Warm edge, polymer",
+    "foam": "Silicone / EPDM foam",
+    "tps": "Thermoplastic (TPS)",
+    "other": "Other",
+}
+SPACER_MODELS = {"walls": "Hollow profile: walls + desiccant", "box": "Two-box model: one equivalent λ"}
+DEFAULT_SPACER = "Warm edge, polymer with metal foil"
+
+
+def new_spacer(name="New spacer", kind="warm_polymer", model="box", wall_lambda=0.16, wall_thickness=1.0,
+               core_lambda=0.10, box_lambda=0.30, height=6.5, widths=None, psi_class="improved", psi=None,
+               manufacturer="Generic", notes=""):
+    """An air-space spacer bar. model "walls": a hollow profile of walls (λ, thickness) filled with
+    desiccant; "box": one rectangle with the equivalent conductivity λeq of the two-box model (BF data
+    sheets). psi_class picks the EN ISO 10077-1 ψg table ("ordinary" aluminium/steel, "improved" warm
+    edge); psi is the manufacturer's ψ and wins when given."""
+    return {"name": name, "type": kind, "model": model, "wall_lambda": wall_lambda, "wall_thickness": wall_thickness,
+            "core_lambda": core_lambda, "box_lambda": box_lambda, "height": height,
+            "widths": list(widths or GAP_SIZES), "psi_class": psi_class, "psi": psi,
+            "manufacturer": manufacturer, "notes": notes}
+
+
+def spacer_dlambda(sp: dict) -> float:
+    """Σ(d·λ) of the walls in the heat flow direction (EN ISO 10077-1: ≤ 0.007 W/K is "improved")."""
+    if sp.get("model") == "walls":
+        return 2 * sp.get("wall_thickness", 0.0) / 1000.0 * sp.get("wall_lambda", 0.0)
+    return 0.0
+
+
+def register_gases(lib: dict):
+    """Make the library's gas fills known by name to the calculation."""
+    for g in lib.get("gases", []):
+        ar, kr = float(g.get("argon", 0)) / 100.0, float(g.get("krypton", 0)) / 100.0
+        mix = {k: v for k, v in (("argon", ar), ("krypton", kr), ("air", max(0.0, 1 - ar - kr))) if v > 0}
+        GASES[g["name"]] = mix or {"air": 1.0}
+
+
+def gap_sizes(lib: dict | None = None):
+    return list((lib or {}).get("gaps") or GAP_SIZES)
+
+
 def new_unit(name="New glass unit", layers=None, **kw):
     """A glass unit: layers alternate glass ({"glass": name, "flip": bool}) and gaps ({"gap": mm,
     "gas": name}). ug / ucog / shgc / vt left None are calculated or estimated."""
     u = {"name": name, "description": "", "layers": layers or [{"glass": "Clear float 6 mm", "flip": False}],
-         "spacer": "Warm edge (polymer)", "ug": None, "ucog": None, "shgc": None, "vt": None,
+         "spacer": DEFAULT_SPACER, "ug": None, "ucog": None, "shgc": None, "vt": None,
          "manufacturer": "", "source": "user", "notes": "", "datasheet": None}
     u.update(kw)
     return u
@@ -385,7 +431,27 @@ def _defaults():
     U("Triple low-e 4/12 Kr/4/12 Kr/4", [G("Low-e soft coat 4 mm (ε 0.03)"), S(12, "Krypton 90%"),
                                          G("Clear float 4 mm"), S(12, "Krypton 90%"),
                                          G("Low-e soft coat 4 mm (ε 0.03)", True)], "Low-e on faces 2 and 5")
-    return {"format": "blixo-glass-library", "version": 1, "glasses": gl, "units": units}
+    sp = [
+        new_spacer("Aluminium box spacer", "aluminium", "walls", 160.0, 0.40, psi_class="ordinary",
+                   notes="Hollow aluminium profile with desiccant (EN ISO 10077-1: ordinary spacer)."),
+        new_spacer("Galvanised steel box spacer", "steel", "walls", 50.0, 0.25, psi_class="ordinary"),
+        new_spacer("Stainless steel box spacer", "stainless", "walls", 15.0, 0.15, psi_class="improved",
+                   notes="Σ(d·λ) = 2 × 0.15 mm × 15 = 0.0045 W/K ≤ 0.007: improved spacer."),
+        new_spacer("Warm edge, stainless steel / polymer hybrid", "warm_hybrid", "box", box_lambda=0.50,
+                   notes="Typical two-box λeq; enter the value of the spacer's BF data sheet."),
+        new_spacer(DEFAULT_SPACER, "warm_polymer", "box", box_lambda=0.30,
+                   notes="Polymer profile with a thin metal diffusion foil. Typical two-box λeq."),
+        new_spacer("Warm edge, high performance polymer", "warm_polymer", "box", box_lambda=0.15,
+                   notes="Best polymer spacers. Typical two-box λeq; use the manufacturer value."),
+        new_spacer("Silicone foam spacer", "foam", "box", box_lambda=0.17, height=7.0,
+                   notes="Structural silicone foam with desiccant. Typical two-box λeq."),
+        new_spacer("TPS thermoplastic spacer", "tps", "box", box_lambda=0.25, height=6.0,
+                   notes="Thermoplastic spacer extruded onto the glass. Typical two-box λeq."),
+    ]
+    gases = [{"name": "Air", "argon": 0, "krypton": 0}, {"name": "Argon 90%", "argon": 90, "krypton": 0},
+             {"name": "Argon 100%", "argon": 100, "krypton": 0}, {"name": "Krypton 90%", "argon": 0, "krypton": 90}]
+    return {"format": "blixo-glass-library", "version": 1, "glasses": gl, "units": units, "spacers": sp,
+            "gaps": list(GAP_SIZES), "gases": gases}
 
 
 DEFAULT_LIBRARY = _defaults()
@@ -410,19 +476,23 @@ def load_library(path=None) -> dict:
         except (OSError, ValueError):
             return lib
         deleted = set(data.get("deleted", []))
-        for key in ("glasses", "units"):
+        for key in ("gaps",):
+            if data.get(key):
+                lib[key] = data[key]
+        for key in ("glasses", "units", "spacers", "gases"):
             own = data.get(key, [])
             names = {x["name"] for x in own}
             extra = [x for x in lib[key] if x["name"] not in names and x["name"] not in deleted]
             lib[key] = own + extra
         lib["deleted"] = sorted(deleted)
+    register_gases(lib)
     return lib
 
 
 def save_library(lib: dict, path=None):
     p = Path(path) if path else library_path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    data = {k: lib.get(k, []) for k in ("glasses", "units", "deleted")}
+    data = {k: lib.get(k, []) for k in ("glasses", "units", "spacers", "gaps", "gases", "deleted")}
     data.update(format="blixo-glass-library", version=1)
     p.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
 
@@ -621,14 +691,18 @@ def unit_from_datasheet(info: dict, lib: dict, name: str = "") -> dict:
 
 
 # --------------------------------------------------------------------------- model shapes
-SPACERS = {
-    # name: (wall material, wall thickness mm, wall λ, core material, core λ, solid)
-    "Aluminium": ("Aluminium spacer wall", 0.4, 160.0, "Desiccant (molecular sieve)", 0.10, False),
-    "Stainless steel": ("Stainless steel spacer wall", 0.2, 15.0, "Desiccant (molecular sieve)", 0.10, False),
-    "Warm edge (polymer)": ("Polymer spacer wall (SAN/PP)", 1.0, 0.16, "Desiccant (molecular sieve)", 0.10, False),
-    "TPS (thermoplastic)": ("TPS thermoplastic spacer", 0.0, 0.25, "", 0.0, True),
-}
 SEALS = {"Silicone": 0.35, "Polysulfide": 0.40, "Polyurethane": 0.30}
+# old spacer names (glass units saved before the spacer library) -> library spacer
+SPACER_ALIASES = {"Aluminium": "Aluminium box spacer", "Stainless steel": "Stainless steel box spacer",
+                  "Warm edge (polymer)": "Warm edge, polymer with metal foil",
+                  "TPS (thermoplastic)": "TPS thermoplastic spacer"}
+
+
+def find_spacer(lib: dict, name: str | None) -> dict:
+    name = SPACER_ALIASES.get(name, name)
+    sps = lib.get("spacers") or DEFAULT_LIBRARY["spacers"]
+    return next((s for s in sps if s["name"] == name), None) or next(
+        s for s in DEFAULT_LIBRARY["spacers"] if s["name"] == DEFAULT_SPACER)
 
 
 def gap_equivalent_lambda(gap_mm: float, gas: str, e1: float, e2: float, standard: str = "iso10077") -> float:
@@ -643,7 +717,7 @@ def gap_equivalent_lambda(gap_mm: float, gas: str, e1: float, e2: float, standar
 
 
 def unit_shapes(unit: dict, lib: dict, length: float = 190.0, standard: str = "iso10077",
-                spacer: str | None = None, spacer_height: float = 6.5, seal: str = "Silicone",
+                spacer: str | None = None, spacer_height: float | None = None, seal: str = "Silicone",
                 seal_depth: float = 5.0, panel: bool = False, panel_lambda: float = 0.035):
     """Rectangles of a glass unit in local coordinates: u across the unit (0 at the exterior face),
     v along it (0 at the edge where the spacer is). Returns (materials, shapes): materials is
@@ -656,8 +730,15 @@ def unit_shapes(unit: dict, lib: dict, length: float = 190.0, standard: str = "i
         mats[name] = {"conductivity": panel_lambda, "emissivity": 0.9, "color": "#f2e6a0", "category": "Glazing"}
         shapes.append((name, 0.0, 0.0, total, length))
         return mats, shapes
-    spacer = spacer or unit.get("spacer") or "Warm edge (polymer)"
-    wall_mat, wall_t, wall_l, core_mat, core_l, solid = SPACERS.get(spacer, SPACERS["Warm edge (polymer)"])
+    sp = find_spacer(lib, spacer or unit.get("spacer"))
+    spacer_height = spacer_height or sp.get("height", 6.5)
+    solid = sp.get("model") != "walls"
+    if solid:
+        wall_mat, wall_l = f"{sp['name']} (λeq {sp.get('box_lambda', 0.3):g})", sp.get("box_lambda", 0.3)
+    else:
+        wall_mat, wall_l = f"{sp['name']} wall (λ {sp.get('wall_lambda', 160):g})", sp.get("wall_lambda", 160.0)
+    wall_t = sp.get("wall_thickness", 0.4)
+    core_mat, core_l = "Desiccant (molecular sieve)", sp.get("core_lambda", 0.10)
     seal_name = f"{seal} (secondary seal)"
     u = 0.0
     n = len(panes)

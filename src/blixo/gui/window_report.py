@@ -477,7 +477,15 @@ class WindowPage(QWidget):
         f2.addRow("Own glass U-value [W/m²K]", self.glass_u)
         self.sp_mat, self.sp_frame, self.sp_glz = QComboBox(), QComboBox(), QComboBox()
         for k, (label, _t) in wr.SPACERS.items():
-            self.sp_mat.addItem(label, k)
+            if k != "manual":
+                self.sp_mat.addItem(label, k)
+        from .. import glazing as gz
+        self._lib_spacers = {sp["name"]: sp for sp in gz.load_library().get("spacers", [])}
+        self.sp_mat.insertSeparator(self.sp_mat.count())
+        for name in self._lib_spacers:
+            self.sp_mat.addItem(f"Library: {name}", "lib:" + name)
+        self.sp_mat.insertSeparator(self.sp_mat.count())
+        self.sp_mat.addItem(wr.SPACERS["manual"][0], "manual")
         for k, v in wr.FRAME_TYPES.items():
             self.sp_frame.addItem(v, k)
         for k, v in wr.GLAZING_TYPES.items():
@@ -580,7 +588,13 @@ class WindowPage(QWidget):
         self.glass.setCurrentIndex(max(0, self.glass.findData(win.get("glass", ""))))
         self.glass_u.setText(_num_text(win.get("glass_u")))
         sp = win["spacer"]
-        self.sp_mat.setCurrentIndex(max(0, self.sp_mat.findData(sp.get("material"))))
+        key = sp.get("material")
+        if key == "library":
+            key = "lib:" + sp.get("name", "")
+            if self.sp_mat.findData(key) < 0:  # a spacer from another computer's library
+                self.sp_mat.addItem(f"Report: {sp.get('name', '')}", key)
+        self._report_spacer = dict(sp) if sp.get("material") == "library" else None
+        self.sp_mat.setCurrentIndex(max(0, self.sp_mat.findData(key)))
         self.sp_frame.setCurrentIndex(max(0, self.sp_frame.findData(sp.get("frame_type"))))
         self.sp_glz.setCurrentIndex(max(0, self.sp_glz.findData(sp.get("glazing_type"))))
         self.sp_psi.setText(_num_text(sp.get("psi")))
@@ -610,8 +624,14 @@ class WindowPage(QWidget):
         w["glass_u"] = _parse(self.glass_u.text())
         manual = self.sp_mat.currentData() == "manual"
         self.sp_psi.setEnabled(manual)
-        w["spacer"] = {"material": self.sp_mat.currentData(), "frame_type": self.sp_frame.currentData(),
+        key = self.sp_mat.currentData() or "aluminium"
+        w["spacer"] = {"material": key, "frame_type": self.sp_frame.currentData(),
                        "glazing_type": self.sp_glz.currentData(), "psi": _parse(self.sp_psi.text())}
+        if key.startswith("lib:"):
+            name = key[4:]
+            lsp = self._lib_spacers.get(name) or (getattr(self, "_report_spacer", None) or {})
+            w["spacer"].update(material="library", name=name, psi_class=lsp.get("psi_class", "improved"),
+                               lib_psi=lsp.get("psi", lsp.get("lib_psi")))
         w["edge_source"] = self.edge_src.currentData()
         w["glass_area"], w["perimeter"] = _parse(self.ag.text()), _parse(self.lg.text())
         n = _parse(self.np.text())

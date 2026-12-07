@@ -132,3 +132,35 @@ def test_dialogs_and_insert(lib, monkeypatch):
     assert len(w.project.regions) == len(regions) and all(m in w.project.materials for m in mats)
     w.dirty = False
     w.close()
+
+
+def test_spacer_library_and_air_spaces(lib):
+    names = [s["name"] for s in lib["spacers"]]
+    assert {"Aluminium box spacer", "Stainless steel box spacer", "TPS thermoplastic spacer"} <= set(names)
+    st = gz.find_spacer(lib, "Stainless steel box spacer")
+    assert gz.spacer_dlambda(st) <= 0.007 and st["psi_class"] == "improved"
+    assert gz.find_spacer(lib, "Aluminium")["name"] == "Aluminium box spacer"  # old name
+    u = _unit(lib, "Double low-e 6/16 Ar/6")
+    m_al, s_al = gz.unit_shapes(u, lib, spacer="Aluminium box spacer")
+    m_we, s_we = gz.unit_shapes(u, lib, spacer="Warm edge, high performance polymer")
+    assert len(s_al) == len(s_we) + 4  # hollow walls + desiccant vs one two-box rectangle
+    assert any("λeq 0.15" in m for m in m_we)
+    # own gas fill and gap widths survive saving
+    lib["gases"].append({"name": "Argon 85%", "argon": 85, "krypton": 0})
+    lib["gaps"] = [10, 14, 22]
+    gz.save_library(lib)
+    back = gz.load_library()
+    assert back["gaps"] == [10, 14, 22] and gz.GASES["Argon 85%"]["argon"] == pytest.approx(0.85)
+    u2 = gz.new_unit("x", [{"glass": "Clear float 4 mm"}, {"gap": 14, "gas": "Argon 85%"}, {"glass": "Clear float 4 mm"}])
+    assert gz.ug_en673(u2, back) < gz.ug_en673({**u2, "layers": [u2["layers"][0], {"gap": 14, "gas": "Air"},
+                                                                  u2["layers"][2]]}, back)
+
+
+def test_window_report_library_spacer():
+    from blixo import window as wr
+    w = wr.new_window()
+    w["spacer"] = {"material": "library", "name": "Aluminium box spacer", "psi_class": "ordinary",
+                   "frame_type": "metal_tb", "glazing_type": "lowe"}
+    assert wr.spacer_psi(w)[0] == pytest.approx(0.11) and wr.spacer_label(w) == "Aluminium box spacer"
+    w["spacer"]["lib_psi"] = 0.041
+    assert wr.spacer_psi(w) == (0.041, "Aluminium box spacer: manufacturer ψ (glass library)")

@@ -74,7 +74,7 @@ class DatasheetDialog(QDialog):
         self.thick = QLineEdit(_t(info.get("thickness")))
         self.gap = QLineEdit(_t(info.get("gap")))
         self.gas = QComboBox()
-        self.gas.addItems(list(gz.GASES))
+        self.gas.addItems([g["name"] for g in lib.get("gases", [])] or list(gz.GASES))
         self.gas.setCurrentText(info.get("gas", "Air"))
         self.panes = QLineEdit(" / ".join(_t(p) for p in info.get("panes", [])))
         f.addRow("Name", self.name)
@@ -168,9 +168,8 @@ class UnitEditor(QWidget):
         g2 = QGroupBox("Values (leave empty to use the calculated value)")
         f2 = QFormLayout(g2)
         self.spacer = QComboBox()
-        self.spacer.addItems(list(gz.SPACERS))
         self.ug, self.ucog, self.shgc, self.vt = QLineEdit(), QLineEdit(), QLineEdit(), QLineEdit()
-        f2.addRow("Spacer (for Insert → Glass unit)", self.spacer)
+        f2.addRow("Air-space spacer", self.spacer)
         f2.addRow("Ug EN 673 [W/m²K]", self.ug)
         f2.addRow("Ucog NFRC 100 [W/m²K]", self.ucog)
         f2.addRow("SHGC / g", self.shgc)
@@ -203,7 +202,11 @@ class UnitEditor(QWidget):
         self.name.setText(unit.get("name", ""))
         self.desc.setText(unit.get("description", ""))
         self.manu.setText(unit.get("manufacturer", ""))
-        self.spacer.setCurrentText(unit.get("spacer") or "Warm edge (polymer)")
+        self.spacer.blockSignals(True)
+        self.spacer.clear()
+        self.spacer.addItems([sp["name"] for sp in self.lib.get("spacers", [])])
+        self.spacer.setCurrentText(gz.find_spacer(self.lib, unit.get("spacer"))["name"])
+        self.spacer.blockSignals(False)
         for w, k in ((self.ug, "ug"), (self.ucog, "ucog"), (self.shgc, "shgc"), (self.vt, "vt")):
             w.setText(_t(unit.get(k)))
         self._fill_layers()
@@ -237,12 +240,12 @@ class UnitEditor(QWidget):
                 t.setItem(r, 0, QTableWidgetItem("Gap"))
                 c = QComboBox()
                 c.setEditable(True)
-                c.addItems([str(s) for s in gz.GAP_SIZES])
+                c.addItems([_t(x) for x in gz.gap_sizes(self.lib)])
                 c.setCurrentText(_t(lay.get("gap", 12)))
                 c.currentTextChanged.connect(self._layers_edited)
                 t.setCellWidget(r, 1, c)
                 gcb = QComboBox()
-                gcb.addItems(list(gz.GASES))
+                gcb.addItems([g["name"] for g in self.lib.get("gases", [])] or list(gz.GASES))
                 gcb.setCurrentText(lay.get("gas", "Air"))
                 gcb.currentIndexChanged.connect(self._layers_edited)
                 t.setCellWidget(r, 2, gcb)
@@ -451,6 +454,174 @@ class PaneTable(QWidget):
         self.on_change()
 
 
+class SpacerTab(QWidget):
+    """Air-space spacers (spacer bars) and the air spaces themselves: gap widths and gas fills."""
+    COLS = ["Name", "Type", "Model", "Wall λ [W/mK]", "Wall [mm]", "Desiccant λ", "λeq two-box", "Height [mm]",
+            "ψ table", "Maker ψ [W/mK]", "Widths [mm]", "Manufacturer", "Notes"]
+    KEYS = ["name", "type", "model", "wall_lambda", "wall_thickness", "core_lambda", "box_lambda", "height",
+            "psi_class", "psi", "widths", "manufacturer", "notes"]
+    CHOICES = {"type": gz.SPACER_TYPES, "model": gz.SPACER_MODELS,
+               "psi_class": {"ordinary": "Aluminium / steel (ordinary)", "improved": "Warm edge (improved)"}}
+
+    def __init__(self, lib, parent=None):
+        super().__init__(parent)
+        self.lib, self._loading = lib, False
+        self.on_change = lambda: None
+        lay = QVBoxLayout(self)
+        g1 = QGroupBox("Air-space spacers")
+        l1 = QVBoxLayout(g1)
+        tip = QLabel("The spacer bar that forms the air space. <b>Hollow profile</b>: walls of the given λ and "
+                     "thickness filled with desiccant (aluminium, steel). <b>Two-box model</b>: one rectangle "
+                     "with the equivalent conductivity λeq,2B from the spacer's BF data sheet (warm edge). The ψ "
+                     "table decides ψg in the window report (EN ISO 10077-1); a manufacturer ψ is used instead "
+                     "when you enter one. Values marked typical should be replaced with the manufacturer's data.")
+        tip.setWordWrap(True)
+        l1.addWidget(tip)
+        self.table = QTableWidget(0, len(self.COLS))
+        self.table.setHorizontalHeaderLabels(self.COLS)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(len(self.COLS) - 1, QHeaderView.Stretch)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.itemChanged.connect(self._edited)
+        l1.addWidget(self.table, 1)
+        row = QHBoxLayout()
+        for text, fn in (("Add spacer", self.add), ("Duplicate", self.duplicate), ("Delete", self.delete)):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        row.addStretch(1)
+        l1.addLayout(row)
+        lay.addWidget(g1, 3)
+        g2 = QGroupBox("Air spaces: gap widths and gas fills")
+        l2 = QVBoxLayout(g2)
+        f = QFormLayout()
+        self.gaps = QLineEdit()
+        self.gaps.setToolTip("Gap widths offered in the glass unit make-up, separated by spaces or commas.")
+        self.gaps.editingFinished.connect(self._gaps)
+        f.addRow("Gap widths [mm]", self.gaps)
+        l2.addLayout(f)
+        self.gases = QTableWidget(0, 3)
+        self.gases.setHorizontalHeaderLabels(["Gas fill", "Argon [%]", "Krypton [%]"])
+        self.gases.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        self.gases.itemChanged.connect(self._gas_edited)
+        l2.addWidget(self.gases, 1)
+        row2 = QHBoxLayout()
+        for text, fn in (("Add gas fill", self.add_gas), ("Delete gas fill", self.del_gas)):
+            b = QPushButton(text)
+            b.clicked.connect(fn)
+            row2.addWidget(b)
+        row2.addStretch(1)
+        l2.addLayout(row2)
+        lay.addWidget(g2, 2)
+        self.load()
+
+    def load(self):
+        self._loading = True
+        t = self.table
+        t.setRowCount(0)
+        for sp in self.lib.get("spacers", []):
+            r = t.rowCount()
+            t.insertRow(r)
+            for c, k in enumerate(self.KEYS):
+                if k in self.CHOICES:
+                    cb = QComboBox()
+                    for key, lab in self.CHOICES[k].items():
+                        cb.addItem(lab, key)
+                    cb.setCurrentIndex(max(0, cb.findData(sp.get(k))))
+                    cb.currentIndexChanged.connect(lambda _i, r=r, k=k, cb=cb: self._set(r, k, cb.currentData()))
+                    t.setCellWidget(r, c, cb)
+                    continue
+                v = sp.get(k)
+                text = " ".join(_t(x) for x in v) if k == "widths" else (
+                    _t(v, 4) if isinstance(v, (int, float)) else str(v or ""))
+                t.setItem(r, c, QTableWidgetItem(text))
+        self.gaps.setText(" ".join(_t(x) for x in gz.gap_sizes(self.lib)))
+        self.gases.setRowCount(0)
+        for g in self.lib.get("gases", []):
+            r = self.gases.rowCount()
+            self.gases.insertRow(r)
+            for c, k in enumerate(("name", "argon", "krypton")):
+                self.gases.setItem(r, c, QTableWidgetItem(_t(g.get(k)) if c else g.get("name", "")))
+        self._loading = False
+
+    def _set(self, r, k, v):
+        if not self._loading:
+            self.lib["spacers"][r][k] = v
+            self.on_change()
+
+    def _edited(self, item):
+        if self._loading:
+            return
+        r, k = item.row(), self.KEYS[item.column()]
+        sp = self.lib["spacers"][r]
+        if k in ("name", "manufacturer", "notes"):
+            old = sp.get(k)
+            sp[k] = item.text().strip()
+            if k == "name":
+                for u in self.lib.get("units", []):
+                    if u.get("spacer") == old:
+                        u["spacer"] = sp["name"]
+        elif k == "widths":
+            sp[k] = [x for x in (_f(v) for v in item.text().replace(",", " ").split()) if x]
+        else:
+            sp[k] = _f(item.text())
+        self.on_change()
+
+    def _gaps(self):
+        vals = sorted({x for x in (_f(v) for v in self.gaps.text().replace(",", " ").split()) if x and x > 0})
+        if vals:
+            self.lib["gaps"] = vals
+            self.on_change()
+
+    def _gas_edited(self, item):
+        if self._loading:
+            return
+        g = self.lib["gases"][item.row()]
+        k = ("name", "argon", "krypton")[item.column()]
+        g[k] = item.text().strip() if k == "name" else max(0.0, min(100.0, _f(item.text()) or 0.0))
+        gz.register_gases(self.lib)
+        self.on_change()
+
+    def add(self):
+        names = [x["name"] for x in self.lib["spacers"]]
+        self.lib["spacers"].append(gz.new_spacer(gz.unique_name("New spacer", names)))
+        self.load()
+        self.table.selectRow(self.table.rowCount() - 1)
+        self.on_change()
+
+    def duplicate(self):
+        r = self.table.currentRow()
+        if r >= 0:
+            sp = copy.deepcopy(self.lib["spacers"][r])
+            sp["name"] = gz.unique_name(sp["name"], [x["name"] for x in self.lib["spacers"]])
+            self.lib["spacers"].insert(r + 1, sp)
+            self.load()
+            self.on_change()
+
+    def delete(self):
+        r = self.table.currentRow()
+        if r >= 0 and len(self.lib["spacers"]) > 1:
+            name = self.lib["spacers"].pop(r)["name"]
+            self.lib.setdefault("deleted", []).append(name)
+            self.load()
+            self.on_change()
+
+    def add_gas(self):
+        names = [g["name"] for g in self.lib["gases"]]
+        self.lib["gases"].append({"name": gz.unique_name("Argon 85%", names), "argon": 85, "krypton": 0})
+        gz.register_gases(self.lib)
+        self.load()
+        self.on_change()
+
+    def del_gas(self):
+        r = self.gases.currentRow()
+        if r >= 0 and self.lib["gases"][r]["name"] != "Air":
+            name = self.lib["gases"].pop(r)["name"]
+            self.lib.setdefault("deleted", []).append(name)
+            self.load()
+            self.on_change()
+
+
 class GlassLibraryDialog(QDialog):
     """Tools → Glass library. With choose=True a "Use this glass" button returns the selected unit."""
 
@@ -496,6 +667,9 @@ class GlassLibraryDialog(QDialog):
         self.panes = PaneTable(self.lib)
         self.panes.on_change = self._panes_changed
         tabs.addTab(self.panes, "Glass panes")
+        self.spacers = SpacerTab(self.lib)
+        self.spacers.on_change = self._panes_changed
+        tabs.addTab(self.spacers, "Spacers and air spaces")
         lay = QVBoxLayout(self)
         lay.addWidget(tabs, 1)
         foot = QHBoxLayout()
@@ -591,6 +765,12 @@ class GlassLibraryDialog(QDialog):
         names_u = {u["name"] for u in self.lib["units"]}
         self.lib["glasses"] += [copy.deepcopy(g) for g in gz.DEFAULT_LIBRARY["glasses"] if g["name"] not in names_g]
         self.lib["units"] += [copy.deepcopy(u) for u in gz.DEFAULT_LIBRARY["units"] if u["name"] not in names_u]
+        for key in ("spacers", "gases"):
+            have = {x["name"] for x in self.lib.get(key, [])}
+            self.lib.setdefault(key, []).extend(copy.deepcopy(x) for x in gz.DEFAULT_LIBRARY[key]
+                                                if x["name"] not in have)
+        gz.register_gases(self.lib)
+        self.spacers.load()
         self.panes.load()
         self._fill()
         self.dirty = True
@@ -660,7 +840,9 @@ class InsertGlassDialog(QDialog):
         self.length.setValue(190.0)
         f.addRow("Visible length", self.length)
         self.spacer = QComboBox()
-        self.spacer.addItems(list(gz.SPACERS))
+        self.spacer.addItems([sp["name"] for sp in self.lib.get("spacers", [])])
+        self.spacer.currentTextChanged.connect(
+            lambda n: self.sp_h.setValue(gz.find_spacer(self.lib, n).get("height", 6.5)))
         self.sp_h = QDoubleSpinBox()
         self.sp_h.setRange(2, 30)
         self.sp_h.setValue(6.5)
@@ -671,7 +853,7 @@ class InsertGlassDialog(QDialog):
         self.seal_d.setRange(0, 30)
         self.seal_d.setValue(5.0)
         self.seal_d.setSuffix(" mm")
-        f.addRow("Spacer", self.spacer)
+        f.addRow("Air-space spacer", self.spacer)
         f.addRow("Spacer height", self.sp_h)
         f.addRow("Secondary seal", self.seal)
         f.addRow("Seal depth", self.seal_d)
@@ -726,7 +908,7 @@ class InsertGlassDialog(QDialog):
         if u is None:
             return
         p = gz.performance(u, self.lib)
-        self.spacer.setCurrentText(u.get("spacer") or "Warm edge (polymer)")
+        self.spacer.setCurrentText(gz.find_spacer(self.lib, u.get("spacer"))["name"])
         for w in (self.spacer, self.sp_h, self.seal, self.seal_d):
             w.setEnabled(self.real.isChecked())
         self.info.setText(f"{gz.makeup(u, self.lib)} – {p['thickness']:g} mm, Ug {gz.fmt_u(p.get('ug'))}, "
@@ -737,6 +919,12 @@ class InsertGlassDialog(QDialog):
         dlg.exec()
         self.lib = gz.load_library()
         cur = dlg.chosen["name"] if dlg.chosen else self.unit.currentText()
+        self.spacer.blockSignals(True)
+        cur_sp = self.spacer.currentText()
+        self.spacer.clear()
+        self.spacer.addItems([sp["name"] for sp in self.lib.get("spacers", [])])
+        self.spacer.setCurrentText(cur_sp)
+        self.spacer.blockSignals(False)
         self.unit.blockSignals(True)
         self.unit.clear()
         self.unit.addItems([u["name"] for u in self.lib["units"]])

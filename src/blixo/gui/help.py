@@ -355,6 +355,15 @@ air, argon or krypton. Blixo calculates <b>Ug after EN 673</b> and estimates <b>
 VT; values you type (from the supplier) are used instead. <b>Turn pane</b> puts a pane's coating on the
 other side (a low-e on face 3 is the inner pane turned). The library is saved in your user folder and kept
 between versions.</p>
+<h3>Spacers and air spaces</h3>
+<p>The <b>Spacers and air spaces</b> tab lists the air-space spacer bars: aluminium, galvanised steel,
+stainless steel, warm edge (stainless/polymer hybrid, polymer, high performance polymer), silicone foam and
+TPS, each with its widths, height, model (hollow profile with walls and desiccant, or the two-box λeq of the
+BF data sheet), the EN ISO 10077-1 ψ table it belongs to and an optional manufacturer ψ. Add your own
+spacers (for example a product's BF data). Below are the <b>air spaces</b>: the gap widths offered in the
+make-up and the gas fills (argon / krypton percentage, the rest air).</p>
+<p>The spacer is chosen in each glass unit, in <b>Insert → Glass unit</b> (it is drawn into the model) and in
+the window report (<b>Spacer → Library: …</b>), where its manufacturer ψ or its ψ table gives ψg.</p>
 <h3>Importing a supplier data sheet (PDF)</h3>
 <ol>
 <li>In the glass library press <b>Import data sheet PDF…</b> (or in the window report, Glass types →

@@ -193,18 +193,30 @@ def spacer_psi(win) -> tuple:
     """(ψg in W/(m·K) or None, description of where it comes from)."""
     sp = win.get("spacer") or {}
     mat = sp.get("material", "aluminium")
+    ft = sp.get("frame_type", "metal_tb")
+    gt = sp.get("glazing_type", "lowe")
+    if mat == "library":
+        # a spacer from the glass library, kept in the report: its manufacturer ψ, else the EN ISO table
+        name = sp.get("name", "spacer")
+        if sp.get("lib_psi") not in (None, ""):
+            return float(sp["lib_psi"]), f"{name}: manufacturer ψ (glass library)"
+        table = sp.get("psi_class") or "improved"
+        which = "aluminium/steel spacer" if table == "ordinary" else "spacer with improved thermal performance"
+        return PSI_TABLE[table][ft][gt], (f"{name}: EN ISO 10077-1 table, {which}: {FRAME_TYPES[ft].lower()}, "
+                                          f"{GLAZING_TYPES[gt].split(',')[0].lower()}")
     if mat == "manual" or mat not in SPACERS:
         v = sp.get("psi")
         return (float(v) if v not in (None, "") else None), "manual input"
     label, table = SPACERS.get(mat, SPACERS["aluminium"])
-    ft = sp.get("frame_type", "metal_tb")
-    gt = sp.get("glazing_type", "lowe")
     psi = PSI_TABLE[table][ft][gt]
     which = "aluminium/steel spacer" if table == "ordinary" else "spacer with improved thermal performance"
     return psi, f"EN ISO 10077-1 table, {which}: {FRAME_TYPES[ft].lower()}, {GLAZING_TYPES[gt].split(',')[0].lower()}"
 
 
 def spacer_label(win) -> str:
+    sp = win.get("spacer") or {}
+    if sp.get("material") == "library":
+        return sp.get("name", "Spacer")
     return SPACERS.get((win.get("spacer") or {}).get("material", "aluminium"), SPACERS["manual"])[0]
 
 
