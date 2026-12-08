@@ -52,6 +52,27 @@ class BoundaryCondition:
     heat_flux: float = 0.0  # W/m2, positive into the section
     color: str = "#d04040"
     description: str = ""
+    # NFRC 100 / ISO 15099 surface model (robin only). With radiation=True the resistance is the
+    # convective part only and a linearised radiation exchange with black surroundings at
+    # `temperature` is added, using the emissivity of the material at the surface.
+    radiation: bool = False
+    # "fixed": convection from `resistance`; "natural": indoor natural convection on a vertical
+    # surface of height `height` (ISO 15099 8.3.2.2), recalculated from the surface temperature.
+    convection: str = "fixed"
+    height: float = 1.0  # m, for natural convection
+    # Flixo boundary condition type. "" (normal); "window_frame" (EN ISO 10077-2 "Interior, frame":
+    # `resistance_reduced` on the frame and on the glazing/panel up to `reduced_distance` mm from the
+    # frame, `resistance` on the rest); "nfrc_interior" (NFRC 100: frame convection from `resistance`,
+    # natural convection on the glazing, radiation on both).
+    bc_type: str = ""
+    resistance_reduced: float = 0.20
+    reduced_distance: float = 30.0
+    # Folder in the boundary tab: "Interior", "Exterior", "Special", "Additional" ("" = by temperature)
+    group: str = ""
+
+    @property
+    def nonlinear(self) -> bool:
+        return self.kind == "robin" and (self.radiation or self.convection == "natural")
 
     @property
     def h(self) -> float:
@@ -83,6 +104,7 @@ class BCAssignment:
     p2: list
     bc: str
     tag: str = ""  # U-value tag: segments sharing a tag are reported together
+    zone: str = ""  # "reduced" / "glazing" for zoned conditions (generated from the points)
 
 
 @dataclass
@@ -127,6 +149,14 @@ class Project:
     reports: list = field(default_factory=list)
     # Frame U-value (EN ISO 10077-2): {"materials": [...], "panel": name or ""}
     frame: dict = field(default_factory=dict)
+    # Calculation standard: "iso10077" (DIN EN ISO 10077-2, default) or "nfrc100" (NFRC 100 / ISO 15099).
+    # It decides the air cavity model; see standards.py.
+    standard: str = "iso10077"
+    # NFRC U-factor settings: {"glazing": [material, ...], "edge": 63.5, "sight_lines": [mm, ...]}
+    nfrc: dict = field(default_factory=dict)
+    # Boundary condition points (Flixo): [{"p": [x, y], "bc": name, "tag": ""}]. Each condition runs
+    # counter-clockwise from its point to the next point on the same outline; see bcpoints.py.
+    bc_points: list = field(default_factory=list)
 
     # ---- convenience -------------------------------------------------
     def add_material(self, m: Material) -> Material:
@@ -172,6 +202,9 @@ class Project:
             "master": self.master,
             "reports": self.reports,
             "frame": self.frame,
+            "standard": self.standard,
+            "nfrc": self.nfrc,
+            "bc_points": self.bc_points,
         }
 
     @classmethod
@@ -186,6 +219,7 @@ class Project:
             p.add_bc(BoundaryCondition(**b))
         p.regions = [Region(**r) for r in d.get("regions", [])]
         p.assignments = [BCAssignment(**a) for a in d.get("assignments", [])]
+        p.bc_points = [dict(x) for x in d.get("bc_points", []) or []]
         p.psi_references = [PsiReference(**x) for x in d.get("psi_references", [])]
         if "mesh" in d:
             p.mesh = MeshSettings(**d["mesh"])
@@ -195,6 +229,8 @@ class Project:
         p.master = d.get("master", {}) or {}
         p.reports = d.get("reports", []) or []
         p.frame = d.get("frame", {}) or {}
+        p.standard = d.get("standard") or "iso10077"
+        p.nfrc = d.get("nfrc", {}) or {}
         return p
 
     def save(self, path) -> None:

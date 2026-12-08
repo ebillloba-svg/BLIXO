@@ -325,6 +325,8 @@ def contents_to_project(d: bytes, filename: str = "model.flx") -> Project:
             p.add_region(name, outer, holes=[h for h in holes if len(h) >= 3])
     for n, b in lib.boundary_conditions.items():  # the rest of the file's conditions, for later use
         p.boundary_conditions.setdefault(n, b)
+    from .library import ensure_flixo_bcs
+    ensure_flixo_bcs(p)
     widths = read_frame_widths(d)
     if widths:
         p.frame = {"bf": widths[0], "bp": widths[1]}

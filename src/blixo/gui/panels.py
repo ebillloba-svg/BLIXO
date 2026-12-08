@@ -19,8 +19,8 @@ class ImportDxfDialog(QFileDialog):
     template list, a Browse button for template files elsewhere, and units."""
 
     def __init__(self, parent=None, directory="", template=DEFAULT_TEMPLATE, projects=False):
-        filt = ("Drawings and projects (*.dxf *.blx *.bsx *.flx);;DXF drawings (*.dxf);;Blixo projects (*.blx *.bsx);;"
-                "Flixo projects (*.flx);;All files (*)") if projects else "DXF drawings (*.dxf);;All files (*)"
+        filt = ("Drawings and projects (*.dxf *.blx *.bsx *.flx *.bwr);;DXF drawings (*.dxf);;Blixo projects (*.blx *.bsx);;"
+                "Flixo projects (*.flx);;Window reports (*.bwr);;All files (*)") if projects else "DXF drawings (*.dxf);;All files (*)"
         super().__init__(parent, "Open" if projects else "Import DXF drawing", directory, filt)
         self.setOption(QFileDialog.DontUseNativeDialog, True)
         self.setFileMode(QFileDialog.ExistingFile)
@@ -182,6 +182,45 @@ def _tree(headers):
     return t
 
 
+def _view_state(tree):
+    """Scroll position and the open groups of a tree, to put back after it is filled again."""
+    opened = {tree.topLevelItem(i).text(0) for i in range(tree.topLevelItemCount())
+              if tree.topLevelItem(i).isExpanded()}
+    return tree.verticalScrollBar().value(), opened, tree.topLevelItemCount() > 0
+
+
+def _restore_view(tree, state, default_open=lambda title: True):
+    """Re-open the groups that were open and scroll back, so the rows stay where the user saw them
+    (a list that jumps after every click makes the next click pick the wrong row)."""
+    scroll, opened, had = state
+    for i in range(tree.topLevelItemCount()):
+        g = tree.topLevelItem(i)
+        g.setExpanded(g.text(0) in opened if had else default_open(g.text(0)))
+    tree.verticalScrollBar().setValue(scroll)
+
+
+def _tree_signature(tree):
+    out = []
+    for i in range(tree.topLevelItemCount()):
+        g = tree.topLevelItem(i)
+        out.append((g.text(0), tuple((g.child(k).text(0), g.child(k).text(1), g.child(k).font(0).bold())
+                                     for k in range(g.childCount()))))
+    return out
+
+
+def _select_quietly(tree, name):
+    """Make the row of `name` current without scrolling the tree."""
+    bar = tree.verticalScrollBar().value()
+    tree.blockSignals(True)
+    for i in range(tree.topLevelItemCount()):
+        g = tree.topLevelItem(i)
+        for k in range(g.childCount()):
+            if g.child(k).data(0, Qt.UserRole) == name:
+                tree.setCurrentItem(g.child(k))
+    tree.blockSignals(False)
+    tree.verticalScrollBar().setValue(bar)
+
+
 class MaterialsTab(QWidget):
     """Project materials (Default and Additional) above the material database.
 
@@ -250,7 +289,8 @@ class MaterialsTab(QWidget):
             m = p.materials.get(n)
             if m is not None and m.category != "Default" and n not in out:
                 out.append(n)
-        return out
+        # alphabetical, so the rows do not move when a material is assigned or used for the first time
+        return sorted(out, key=str.lower)
 
     def fill(self, project, current):
         if project is not None and id(project) != self._project_id:
@@ -261,22 +301,26 @@ class MaterialsTab(QWidget):
             return
         if current and current in project.materials and project.materials[current].category != "Default":
             self._added.add(current)
-        self.tree.blockSignals(True)
-        self.tree.clear()
         used = {r.material for r in project.regions}
         groups = (("Default", [m for m in project.materials.values() if m.category == "Default"]),
                   ("Additional", [project.materials[n] for n in self.additional()]))
+        sig = [(title, tuple((m.name, _lambda_text(m), m.name in used) for m in mats)) for title, mats in groups]
+        if sig == getattr(self, "_sig", None):  # same rows: only move the selection, keep the view still
+            _select_quietly(self.tree, current)
+            return
+        self._sig = sig
+        state = _view_state(self.tree)
+        self.tree.blockSignals(True)
+        self.tree.clear()
         for title, mats in groups:
             g = QTreeWidgetItem([title])
             g.setIcon(0, icon("open"))
             self.tree.addTopLevelItem(g)
             for m in mats:
-                it = _material_item(m, m.name in used)
-                g.addChild(it)
-                if m.name == current:
-                    self.tree.setCurrentItem(it)
-            g.setExpanded(True)
+                g.addChild(_material_item(m, m.name in used))
+        _restore_view(self.tree, state)
         self.tree.blockSignals(False)
+        _select_quietly(self.tree, current)
         self._fill_db()
 
     def _fill_db(self):
@@ -287,6 +331,9 @@ class MaterialsTab(QWidget):
         for k, m in self._project.materials.items():
             if m.category != "Default":
                 mats.setdefault(k, m)
+        state = _view_state(self.db_tree)
+        refilter = filt != getattr(self, "_last_filter", None)
+        self._last_filter = filt
         self.db_tree.blockSignals(True)
         self.db_tree.clear()
         cats = {}
@@ -300,8 +347,11 @@ class MaterialsTab(QWidget):
                 cats[m.category].setIcon(0, icon("open"))
                 self.db_tree.addTopLevelItem(cats[m.category])
             cats[m.category].addChild(_material_item(m))
-        for c in cats.values():
-            c.setExpanded(bool(filt))
+        if refilter or not state[2]:
+            for c in cats.values():
+                c.setExpanded(bool(filt))
+        else:
+            _restore_view(self.db_tree, state)
         self.db_tree.blockSignals(False)
 
     def _db_material(self, name):
@@ -382,6 +432,8 @@ class BoundariesTab(QWidget):
 
     @staticmethod
     def group_of(bc):
+        if getattr(bc, "group", "") in ("Interior", "Exterior", "Special", "Additional"):
+            return bc.group
         if bc.kind == "robin":
             return "Interior" if bc.temperature >= 10 else "Exterior"
         return "Special"
@@ -399,23 +451,29 @@ class BoundariesTab(QWidget):
 
     def fill(self, project, current):
         self._project = project
+        used = {a.bc for a in project.assignments} | {pt["bc"] for pt in getattr(project, "bc_points", [])}
+        sig = sorted((n, self.group_of(b), n in used, b.temperature) for n, b in project.boundary_conditions.items())
+        if sig == getattr(self, "_sig", None):  # same rows: keep the view still
+            _select_quietly(self.tree, current)
+            return
+        self._sig = sig
+        state = _view_state(self.tree)
+        db_state = _view_state(self.db_tree)
         self.tree.blockSignals(True)
         self.tree.clear()
-        used = {a.bc for a in project.assignments}
         groups = {}
-        for title in ("Interior", "Exterior", "Special"):
+        for title in ("Interior", "Exterior", "Special", "Additional"):
             g = QTreeWidgetItem([title])
             g.setIcon(0, icon("open"))
             self.tree.addTopLevelItem(g)
             groups[title] = g
-        for bc in project.boundary_conditions.values():
-            it = self._item(bc, bc.name in used)
-            groups[self.group_of(bc)].addChild(it)
-            if bc.name == current:
-                self.tree.setCurrentItem(it)
-        for g in groups.values():
-            g.setExpanded(True)
+        for bc in sorted(project.boundary_conditions.values(), key=lambda b: b.name.lower()):
+            groups[self.group_of(bc)].addChild(self._item(bc, bc.name in used))
+        cur_group = next((t for t, g in groups.items()
+                          if any(g.child(k).data(0, Qt.UserRole) == current for k in range(g.childCount()))), None)
+        _restore_view(self.tree, state, lambda t: t != "Additional" or t == cur_group)
         self.tree.blockSignals(False)
+        _select_quietly(self.tree, current)
         self.db_tree.clear()
         cats = {}
         for bc in self._database.values():
@@ -427,15 +485,10 @@ class BoundariesTab(QWidget):
                 cats[title].setIcon(0, icon("open"))
                 self.db_tree.addTopLevelItem(cats[title])
             cats[title].addChild(self._item(bc))
+        _restore_view(self.db_tree, db_state, lambda t: False)
 
     def select(self, name):
-        self.tree.blockSignals(True)
-        for i in range(self.tree.topLevelItemCount()):
-            g = self.tree.topLevelItem(i)
-            for k in range(g.childCount()):
-                if g.child(k).data(0, Qt.UserRole) == name:
-                    self.tree.setCurrentItem(g.child(k))
-        self.tree.blockSignals(False)
+        _select_quietly(self.tree, name)
 
     def _pick(self, item, _prev=None):
         if item is not None and item.data(0, Qt.UserRole):
@@ -613,8 +666,12 @@ class PropertiesPanel(QWidget):
         rows = [("Name", b.name), ("Color", b.color.upper()), ("Type", kinds.get(b.kind, b.kind))]
         if b.kind in ("robin", "temperature"):
             rows.append(("Temperature [°C]", f"{b.temperature:g}"))
-        if b.kind == "robin":
-            rows.append(("R [m²·K/W]", f"{b.resistance:g}"))
+        if b.kind == "robin" and b.convection == "natural":
+            rows.append(("Convection", f"natural, vertical surface {b.height:g} m (ISO 15099)"))
+        elif b.kind == "robin":
+            rows.append(("R [m²·K/W]" + (" (convection)" if b.radiation else ""), f"{b.resistance:g}"))
+        if b.kind == "robin" and b.radiation:
+            rows.append(("Radiation", "to black surroundings at the air temperature"))
         if b.kind == "flux":
             rows.append(("Heat flux density [W/m²]", f"{b.heat_flux:g}"))
         rows.append(("Description", b.description))

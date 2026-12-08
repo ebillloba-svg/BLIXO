@@ -64,7 +64,11 @@ U_TYPES = {
     "utj": ("Utj", "Utj – transom/mullion joint, 2 constructions (EN ISO 12631)"),
     "u1": ("U", "U – one construction, U = Φ / (ΔT · b)"),
     "up": ("Up", "Up – panel, one-dimensional"),
+    "nfrc_frame": ("Uframe", "Uframe – frame U-factor (NFRC 100)"),
+    "nfrc_edge": ("Uedge", "Uedge – edge-of-glass U-factor (NFRC 100)"),
+    "nfrc_cog": ("Ucog", "Ucog – centre-of-glass U-factor (NFRC 100, from the model)"),
 }
+NFRC_KINDS = ("nfrc_frame", "nfrc_edge", "nfrc_cog")
 # where the panel sits next to the frame; "auto" counts every side that has panel
 SUBKINDS = {"auto": "Automatic (every side with panel)", "low": "Panel left / below the frame",
             "high": "Panel right / above the frame"}
@@ -116,10 +120,13 @@ def frame_u_value(project, res, spec: dict | None = None) -> FrameResult | None:
     the model, the result carries a message in .error and its figures must not be used."""
     if res is None:
         return None
+    from .standards import is_nfrc
     spec = dict(project.frame if spec is None else spec)
-    kind = spec.get("type") or "uf"
+    kind = spec.get("type") or ("nfrc_frame" if is_nfrc(project) else "uf")
     if kind not in U_TYPES:
         kind = "uf"
+    if kind in NFRC_KINDS:
+        return _nfrc(project, res, spec, kind)
     saved = project.frame
     project.frame = spec
     try:
@@ -127,6 +134,35 @@ def frame_u_value(project, res, spec: dict | None = None) -> FrameResult | None:
     finally:
         project.frame = saved
     return fr
+
+
+def _nfrc(project, res, spec, kind) -> FrameResult | None:
+    """Uframe / Uedge (NFRC 100) in the form the report and the U-value dialog use."""
+    from .nfrc import nfrc_u_factors
+    nspec = dict(project.nfrc)
+    if spec.get("glazing"):
+        nspec["glazing"] = spec["glazing"]
+    n = nfrc_u_factors(project, res, nspec)
+    if n is None:
+        return None
+    errors = [n.error] if n.error else []
+    if kind in ("nfrc_edge", "nfrc_cog") and not n.sides and not errors:
+        errors.append("There is no glazing beside the frame on the interior surface, so there is no edge of glass.")
+    if kind == "nfrc_cog" and not errors and not n.b_cog:
+        errors.append(f"The glazing ends within the {n.edge:g} mm edge band: model it longer to get the centre of "
+                      f"glass.")
+    edge = kind == "nfrc_edge"
+    lo, hi = n.frame_range
+    box = (lo, 0.0, hi, 0.0) if n.axis == "x" else (0.0, lo, 0.0, hi)
+    phi, b, u = {"nfrc_frame": (n.phi_frame, n.b_frame, n.u_frame),
+                 "nfrc_edge": (n.phi_edge, n.edge * n.sides, n.u_edge),
+                 "nfrc_cog": (n.phi_cog, n.b_cog, n.u_cog)}[kind]
+    return FrameResult(phi=phi, delta_t=n.delta_t, u_panel=float("nan"),
+                       b_panel=0.0, b_frame=b, d_panel=0.0,
+                       lambda_panel=0.0, rsi=DEFAULT_RSI, rse=DEFAULT_RSE,
+                       u_frame=u, axis="y" if n.axis == "x" else "x",
+                       panel_box=box, frame_box=box, frame_materials=[], panel_material=", ".join(n.glazing),
+                       kind=kind, error=" ".join(errors))
 
 
 def _num(v):

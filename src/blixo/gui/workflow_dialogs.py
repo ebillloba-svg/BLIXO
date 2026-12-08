@@ -180,7 +180,9 @@ class UValueDialog(QDialog):
         self.type = QComboBox()
         for k, (_sym, text) in U_TYPES.items():
             self.type.addItem(text, k)
-        self.type.setCurrentIndex(max(0, self.type.findData(spec.get("type", "uf"))))
+        from ..standards import is_nfrc
+        default_type = "nfrc_frame" if is_nfrc(project) else "uf"
+        self.type.setCurrentIndex(max(0, self.type.findData(spec.get("type") or default_type)))
         form.addRow("Type:", self.type)
         self.subkind = QComboBox()
         for k, text in SUBKINDS.items():
@@ -299,11 +301,13 @@ class UValueDialog(QDialog):
 
     def _update(self, *_):
         kind = self.type.currentData()
-        one = kind == "u1"
-        self._bf_label.setText("Width b:" if one else "Frame width bf:")
+        nfrc = kind in ("nfrc_frame", "nfrc_edge", "nfrc_cog")
+        one = kind == "u1" or nfrc
+        self._bf_label.setText("Width b:" if kind == "u1" else "Frame width bf:")
         for w in (self.subkind, self.panel, self.bp_mode, self.bp, self.up_mode, self.up, self.list):
             w.setEnabled(not one)
-        self.bf.setEnabled(self.bf_mode.currentData() == "entered")
+        self.bf_mode.setEnabled(not nfrc)
+        self.bf.setEnabled(not nfrc and self.bf_mode.currentData() == "entered")
         self.bp.setEnabled(not one and self.bp_mode.currentData() == "entered")
         self.up.setEnabled(not one and self.up_mode.currentData() == "entered")
         if self._preview is None:
@@ -320,6 +324,12 @@ class UValueDialog(QDialog):
             self.result.setStyleSheet(self._style.format("#1f2937"))
             if kind == "up":
                 txt = f"Up = {fr.u_panel:.3f} W/(m²·K)  (d = {fr.d_panel:.2f} mm, λ = {fr.lambda_panel:g})"
+            elif nfrc:
+                part = {"nfrc_frame": "frame surface up to the sight line", "nfrc_edge": "edge-of-glass band(s)",
+                        "nfrc_cog": "glazing beyond the edge-of-glass band(s) (centre of glass)"}[kind]
+                txt = (f"{fr.symbol} = {fr.phi:.3f} / ({fr.delta_t:.1f} · {fr.b_frame / 1000:.4f}) = "
+                       f"{fr.u_frame:.3f} W/(m²·K)\nHeat flow through the interior {part}, glazing: "
+                       f"{fr.panel_material} (NFRC 100)")
             elif kind == "u1":
                 txt = f"U = {fr.phi:.3f} / ({fr.delta_t:.1f} · {fr.b_frame / 1000:.4f}) = {fr.u_frame:.3f} W/(m²·K)"
             else:

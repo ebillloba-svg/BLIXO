@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QSettings, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QAction, QIcon, QKeySequence
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence
 from PySide6.QtWidgets import (QApplication, QDialog, QDockWidget, QFileDialog, QHBoxLayout, QInputDialog,
                                QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QSlider,
                                QStackedWidget, QTabBar, QTabWidget, QToolBar, QToolButton, QVBoxLayout,
@@ -110,6 +110,8 @@ class MainWindow(QMainWindow):
             c.message.connect(lambda m: self.statusBar().showMessage(m, 10000))
             c.viewChanged.connect(self._update_zoom_label)
             c.toolChosen.connect(self._on_canvas_tool)
+        self.canvas.placeAt.connect(self._place_glass)
+        self._pending_glass = None
         self.canvas.materialChosen.connect(self._on_material_pick)
         self.canvas.bcChosen.connect(self._on_bc_pick)
         rc = self.report_canvas
@@ -119,7 +121,13 @@ class MainWindow(QMainWindow):
         rc.insertRequested.connect(self._insert_report_object)
 
         self.set_project(new_project())
-        self.resize(1440, 900)
+        # fill most of the screen whatever the interface size
+        scr = QApplication.primaryScreen()
+        if scr is not None:
+            g = scr.availableGeometry()
+            self.resize(int(g.width() * 0.9), int(g.height() * 0.9))
+        else:
+            self.resize(1440, 900)
         self.set_sheet("Model")
         QTimer.singleShot(0, self._initial_layout)
 
@@ -288,6 +296,8 @@ class MainWindow(QMainWindow):
         act(m, "templatedir", "Template folders…", self.choose_template_folder)
         act(m, "importflt", "Import Flixo templates (.flt)…", self.import_flt, None, "template")
         m.addSeparator()
+        act(m, "windowreport", "Window thermal report (Uw / NFRC Ut)…", self.window_report, "Ctrl+W", "report")
+        m.addSeparator()
         act(m, "report", "Print…", self.print_document, "Ctrl+P", "report")
         act(m, "protocol", "Export calculation protocol (PDF)…", self.export_report)
         act(m, "exportdxf", "Export DXF for Flixo or CAD…", self.export_dxf)
@@ -321,6 +331,9 @@ class MainWindow(QMainWindow):
         m.addAction(self.lib_dock.toggleViewAction())
         m.addAction(self.props_dock.toggleViewAction())
         m.addAction(self.bc_dock.toggleViewAction())
+        m.addSeparator()
+        from .help import interface_size_menu
+        interface_size_menu(m.addMenu("Interface size"), self)
 
         m = mb.addMenu("&Insert")
         tools = (("select", "Select", "S", "select"), ("polygon", "Polygon domain", "P", "polygon"),
@@ -331,6 +344,7 @@ class MainWindow(QMainWindow):
                  ("boundary", "Boundary condition", "B", "boundary"))
         for tool, text, key, ic in tools:
             act(m, f"tool_{tool}", text, lambda _=False, t=tool: self.set_tool(t), key, ic, True)
+        act(m, "insertglass", "Glass unit…", self.insert_glass_unit, "Ctrl+Shift+G", "rect")
         m.addSeparator()
         act(m, "insertdxf", "DXF drawing into this project…", self.insert_dxf, None, "import")
         rm = m.addMenu("Report object")
@@ -360,9 +374,18 @@ class MainWindow(QMainWindow):
         act(m, "convert", "DXF Conversion", self.convert_to_model, None, "convert")
         act(m, "psi", "ψ-value references…", self.edit_psi)
         act(m, "ucalc", "U-value calculator…", self._u_calculator)
+        act(m, "glasslib", "Glass library…", self.glass_library)
+        act(m, "windowreport2", "Window thermal report (Uw / NFRC Ut)…", self.window_report)
         m.addSeparator()
         act(m, "check", "Check model", self.check_model, None, "check")
         act(m, "settings", "Calculation settings…", self.edit_settings, None, "settings")
+        from ..standards import STANDARDS
+        sm = m.addMenu("Calculation standard")
+        self.standard_group = QActionGroup(self)
+        self.standard_group.setExclusive(True)
+        for key, text in STANDARDS.items():
+            a = act(sm, f"standard_{key}", text, lambda k=key: self.set_standard(k), checkable=True)
+            self.standard_group.addAction(a)
 
         m = mb.addMenu("&Results")
         act(m, "calculate", "Calculate", self.calculate, "F5", "calculate")
@@ -383,6 +406,7 @@ class MainWindow(QMainWindow):
         act(m, "resetlayout", "Reset layout", self._reset_layout)
 
         m = mb.addMenu("&Help")
+        act(m, "guide", "Getting started guide", self.show_guide, "F1", "document")
         act(m, "about", "About Blixo", self.about)
 
         tb1 = QToolBar("Standard")
@@ -432,7 +456,9 @@ class MainWindow(QMainWindow):
         self.zoom_slider.setRange(0, 1000)
         self.zoom_slider.setFixedWidth(140)
         self.zoom_slider.valueChanged.connect(self._zoom_slider_moved)
-        for w in (self.status_xy, self.progress, self.zoom_label, self.zoom_slider):
+        self.standard_label = QLabel()
+        self.standard_label.setToolTip("Calculation standard (Tools > Calculation standard)")
+        for w in (self.standard_label, self.status_xy, self.progress, self.zoom_label, self.zoom_slider):
             self.statusBar().addPermanentWidget(w)
 
     def _reset_layout(self):
@@ -587,7 +613,10 @@ class MainWindow(QMainWindow):
             if dlg.exec() != QDialog.Accepted:
                 return
             spec = dlg.spec()
-            # the latest U-value also drives the frame dimensions and the results table
+            # the latest U-value also drives the frame dimensions and the results table; the U-value
+            # objects already on the pages keep their own settings
+            from ..reportpages import freeze_uvalue_items
+            freeze_uvalue_items(self.project)
             self.project.frame = dict(spec)
             self._report_context()
             choice = dlg.choice()
@@ -674,6 +703,8 @@ class MainWindow(QMainWindow):
         dlg.bold.setChecked(bool(d.get("bold")))
         if dlg.exec() != QDialog.Accepted:
             return
+        from ..reportpages import freeze_uvalue_items
+        freeze_uvalue_items(self.project)
         d["calc"] = dlg.spec()
         if d.get("type") == "value":
             d["kind"] = "u_panel" if d["calc"].get("type") == "up" else "u_frame"
@@ -681,6 +712,7 @@ class MainWindow(QMainWindow):
         self.project.frame = dict(d["calc"])
         self._report_context()
         self._on_report_edit("U-value")
+        self._on_report_selection(d)  # the Properties show the new type
 
     def frame_materials(self):
         if not self.project.regions:
@@ -784,7 +816,7 @@ class MainWindow(QMainWindow):
         self._import_bar_closed = False
         if self.canvas.current_material not in project.materials:
             self.canvas.current_material = UNDEFINED if UNDEFINED in project.materials else next(iter(project.materials), None)
-        self.canvas.default_side_bcs()
+        self.canvas.default_bc()
         self._refresh_panels()
         self.set_tool("select")
         self.canvas.zoom_fit()
@@ -818,9 +850,17 @@ class MainWindow(QMainWindow):
         return json.dumps(self.project.to_dict())
 
     def _on_edit(self, what):
+        if self.project.bc_points:
+            # Flixo: the conditions follow the points when the geometry changes
+            from ..bcpoints import apply_points
+            apply_points(self.project)
+        state = self._snapshot()
+        if state == self._state:  # nothing changed: no empty undo step (Undo would seem to do nothing)
+            self._refresh_panels()
+            return
         self.undo_stack.append(self._state)
         self.redo_stack.clear()
-        self._state = self._snapshot()
+        self._state = state
         self.dirty = True
         self.res = None
         self._set_title()
@@ -830,7 +870,7 @@ class MainWindow(QMainWindow):
     @staticmethod
     def _model_part(d):
         return {k: d.get(k) for k in ("regions", "assignments", "materials", "boundary_conditions", "mesh",
-                                      "delta_t", "psi_references")}
+                                      "delta_t", "psi_references", "standard", "bc_points")}
 
     def _restore(self, state):
         sel = self.canvas.selected
@@ -868,13 +908,45 @@ class MainWindow(QMainWindow):
         self.canvas.refresh()
         self._on_edit(what)
 
+    def set_standard(self, key):
+        """Calculate according to DIN EN ISO 10077-2 or NFRC 100. NFRC adds its boundary conditions."""
+        from ..standards import NFRC100, apply_standard, label
+        if self.project.standard == key:
+            self._set_title()
+            return
+        apply_standard(self.project, key)
+        from ..reportpages import adapt_reports
+        adapt_reports(self.project, key)  # the U-value page becomes the page of the new standard
+        for c in (self.canvas, self.import_canvas):
+            c.default_bc(force=True)
+        self.commit("Calculation standard")
+        self._report_context()
+        if self.sheet() not in FIXED_SHEETS:
+            QTimer.singleShot(0, self.report_canvas.refresh_items)
+        msg = f"Calculation standard: {label(key)}."
+        if key == NFRC100:
+            msg += (" The NFRC 100 boundary conditions are in the Boundary tab (21 °C inside, −18 °C outside); the "
+                    "interior frame condition sets natural convection on the glazing by itself.")
+        self.statusBar().showMessage(msg, 10000)
+
     def _set_title(self):
+        std = getattr(self, "actions", {}).get(f"standard_{self.project.standard}")
+        if std is not None and not std.isChecked():
+            std.setChecked(True)
+        if hasattr(self, "standard_label"):
+            from ..standards import label
+            self.standard_label.setText(label(self.project.standard))
         name = Path(self.path).stem if self.path else (self.project.name or "Untitled")
         self.doc_tabs.setTabText(0, name + (" *" if self.dirty else ""))
         self.setWindowTitle(f"Blixo {__version__} — {name}{' *' if self.dirty else ''}")
 
+    def _is_blank(self):
+        """A new project with nothing drawn or imported: settings alone (such as the standard) are not work."""
+        p = self.project
+        return self.path is None and not p.regions and not p.import_lines and not p.assignments
+
     def _confirm_discard(self):
-        if not self.dirty:
+        if not self.dirty or self._is_blank():
             return True
         r = QMessageBox.question(self, "Blixo", "Save changes to the current project?",
                                  QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
@@ -896,7 +968,19 @@ class MainWindow(QMainWindow):
         self.set_project(load_template(name if ok else DEFAULT_TEMPLATE))
         self.set_sheet("Model")
 
+    def window_report(self, path=None):
+        """Open the whole-window report editor (EN ISO 10077-1 Uw or NFRC 100 Ut)."""
+        from .window_report import WindowReportWindow
+        std = "nfrc100" if self.project.standard == "nfrc100" else "iso10077"
+        w = WindowReportWindow(None, path=path, standard=std)
+        w.openInBlixo.connect(lambda f: (self.raise_(), self.activateWindow(), self.file_open(f)))
+        self._report_windows = [x for x in getattr(self, "_report_windows", []) if x.isVisible()] + [w]
+        w.show()
+        return w
+
     def file_open(self, path=None):
+        if path and str(path).lower().endswith(".bwr"):
+            return self.window_report(path)
         if not self._confirm_discard():
             return
         template, units = None, "auto"
@@ -1096,6 +1180,111 @@ class MainWindow(QMainWindow):
         self.import_canvas.zoom_fit()
         self.canvas.zoom_fit()
         self.statusBar().showMessage("Press DXF Conversion to turn the drawing into domains.", 15000)
+
+    # ---------------------------------------------------------------- glass
+    def glass_library(self):
+        from .glass_library import GlassLibraryDialog
+        GlassLibraryDialog(self, standard=self.project.standard).exec()
+
+    def insert_glass_unit(self):
+        from ..glazing import UnitError
+        from .glass_library import InsertGlassDialog, glass_unit_regions
+        dlg = InsertGlassDialog(self, self.project.standard, len(self.canvas.selected))
+        if dlg.exec() != QDialog.Accepted:
+            return
+        prm = dlg.params()
+        if prm["unit"] is None:
+            return
+        if prm.get("replace"):
+            self._replace_with_glass(prm)
+            return
+        try:
+            mats, regions = glass_unit_regions(prm, self.project.standard)
+        except UnitError as e:
+            QMessageBox.warning(self, "Insert glass unit", str(e))
+            return
+        self._pending_glass = (mats, regions, prm["unit"]["name"])
+        if prm["click"]:
+            self.set_sheet("Model")
+            self.canvas.start_placing([(mats[m]["color"], pts) for m, pts in regions])
+        else:
+            self._place_glass(prm["x"], prm["y"])
+
+    def _replace_with_glass(self, prm):
+        """Replace each selected domain (a panel standing for the glazing) by the glass unit."""
+        from ..glassplace import covered_by, plan_replacement
+        from ..glazing import UnitError, performance
+        from ..model import Material
+        from .glass_library import glass_unit_regions
+        sel = sorted(set(self.canvas.selected))
+        try:
+            plans = [plan_replacement(self.project, i, prm["exterior"]) for i in sel]
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Insert glass unit", f"Could not read the selected domains:\n{e}")
+            return
+        thick = performance(prm["unit"], prm["lib"]).get("thickness") or 0
+        off = [f"{p.thickness:.2f} mm" for p in plans if abs(p.thickness - thick) > 0.05]
+        if off and QMessageBox.question(
+                self, "Insert glass unit",
+                f"The glass unit is {thick:g} mm thick, but the selected domain(s) are {', '.join(off)} thick. "
+                "The unit is placed on the exterior face, so it will not fill the panel exactly.\n\n"
+                "Replace anyway?") != QMessageBox.Yes:
+            return
+        shapes = []
+        try:
+            for p in plans:
+                q = dict(prm, length=p.length, orientation=p.orientation, exterior=p.exterior, edge=p.edge)
+                mats, regions = glass_unit_regions(q, self.project.standard)
+                shapes.append((p, mats, regions))
+        except UnitError as e:
+            QMessageBox.warning(self, "Insert glass unit", str(e))
+            return
+        gone = set(sel)
+        for i in sel:
+            gone.update(covered_by(self.project, i, self.project.regions[i].material))
+        for i in sorted(gone, reverse=True):
+            del self.project.regions[i]
+        name = prm["unit"]["name"]
+        first = len(self.project.regions)
+        for p, mats, regions in shapes:
+            for mname, d in mats.items():
+                if mname not in self.project.materials:
+                    self.project.add_material(Material(mname, d["conductivity"], category=d["category"],
+                                                       color=d["color"], emissivity=d["emissivity"],
+                                                       source="Glass library"))
+            for mname, pts in regions:
+                self.project.add_region(mname, [(p.x + px, p.y + py) for px, py in pts], name=name)
+        self.canvas.selected = list(range(first, len(self.project.regions)))
+        self.canvas.invalidate_faces()
+        self.commit("Replace with glass unit")
+        guessed = sorted({g for p in plans for g in p.guessed})
+        note = f" Taken from the dialog: {', '.join(guessed)}." if guessed else ""
+        self.statusBar().showMessage(
+            f"Replaced {len(gone)} domain(s) with the glass unit {name} "
+            f"({', '.join(f'{p.length:.1f} mm' for p in plans)}).{note}", 12000)
+
+    def _place_glass(self, x, y):
+        if not self._pending_glass:
+            return
+        from ..model import Material
+        mats, regions, name = self._pending_glass
+        self._pending_glass = None
+        from ..glazing import snap_anchor
+        x, y = snap_anchor((p for r in self.project.regions for p in r.points), x, y)
+        for mname, d in mats.items():
+            if mname not in self.project.materials:
+                self.project.add_material(Material(mname, d["conductivity"], category=d["category"],
+                                                   color=d["color"], emissivity=d["emissivity"],
+                                                   source="Glass library"))
+        first = len(self.project.regions)
+        for mname, pts in regions:
+            self.project.add_region(mname, [(x + px, y + py) for px, py in pts], name=name)
+        self.canvas.selected = list(range(first, len(self.project.regions)))
+        self.canvas.invalidate_faces()
+        self.commit("Insert glass unit")
+        self.statusBar().showMessage(f"Inserted the glass unit {name} ({len(regions)} domains) at "
+                                     f"x {x:.3f}, y {y:.3f} (snapped to the drawing). Assign the "
+                                     "boundary conditions to its exposed faces.", 10000)
 
     def insert_dxf(self):
         path, _ = QFileDialog.getOpenFileName(self, "Insert DXF drawing", self.settings.value("dxfdir", ""),
@@ -1381,6 +1570,9 @@ class MainWindow(QMainWindow):
             for a in self.project.assignments:
                 if a.bc == name:
                     a.bc = b.name
+            for pt in self.project.bc_points:
+                if pt["bc"] == name:
+                    pt["bc"] = b.name
             self.canvas.current_bc = b.name
             self.commit("Edit boundary condition")
 
@@ -1388,7 +1580,7 @@ class MainWindow(QMainWindow):
         name = self.canvas.current_bc
         if name not in self.project.boundary_conditions:
             return
-        if any(a.bc == name for a in self.project.assignments):
+        if any(a.bc == name for a in self.project.assignments) or any(pt["bc"] == name for pt in self.project.bc_points):
             QMessageBox.information(self, "Blixo", "This boundary condition is assigned to edges.")
             return
         del self.project.boundary_conditions[name]
@@ -1560,6 +1752,10 @@ class MainWindow(QMainWindow):
         lines.append(f"Heat flow: {res.heat_in:.3f} W/m (reference 9.5)  {'✓' if good else '✗'}")
         QMessageBox.information(self, "ISO 10211 validation", ("PASSED\n\n" if ok else "FAILED\n\n") + "\n".join(lines))
 
+    def show_guide(self):
+        from .help import HelpDialog
+        HelpDialog(self).exec()
+
     def about(self):
         QMessageBox.about(self, "About Blixo",
                           f"<h3>Blixo {__version__}</h3><p>Open-source 2D thermal bridge and heat "
@@ -1569,6 +1765,9 @@ class MainWindow(QMainWindow):
 
 
 def run(argv=None) -> int:
+    from .help import apply_ui_scale, show_at_startup
+    if QApplication.instance() is None:
+        apply_ui_scale()
     app = QApplication.instance() or QApplication(argv or sys.argv)
     app.setApplicationName("Blixo")
     app.setOrganizationName("Blixo")
@@ -1579,10 +1778,16 @@ def run(argv=None) -> int:
         app.setWindowIcon(QIcon(str(icon_path)))
     w = MainWindow()
     w.show()
-    args = [a for a in (argv or sys.argv)[1:] if a.lower().endswith((".blx", ".bsx", ".dxf", ".flx"))]
+    args = [a for a in (argv or sys.argv)[1:] if a.lower().endswith((".blx", ".bsx", ".dxf", ".flx", ".bwr"))]
     if args:
         if args[0].lower().endswith(".dxf"):
             w.import_dxf(args[0])
         else:
             w.file_open(args[0])
+    if show_at_startup():
+        QTimer.singleShot(300, w.show_guide)
     return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(run())

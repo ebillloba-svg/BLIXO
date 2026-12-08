@@ -120,9 +120,34 @@ def default_materials() -> dict:
     return out
 
 
+FRAME_INTERIOR = "Interior, frame"
+SYMMETRY = "Symmetry/Model section"
+
+
+def flixo_boundary_conditions() -> list:
+    """The boundary conditions of Flixo's Boundary tab (EN ISO 10077-2), in their folders."""
+    return [
+        BoundaryCondition(FRAME_INTERIOR, temperature=20.0, resistance=0.13, color="#7cee12",
+                          bc_type="window_frame", resistance_reduced=0.20, reduced_distance=30.0,
+                          group="Interior",
+                          description="EN ISO 10077-2 interior, Window Frame type: Rsi 0.20 on the frame and "
+                                      "on the glazing/panel up to 30 mm from the frame, Rsi 0.13 on the rest"),
+        BoundaryCondition("Interior, normal", temperature=20.0, resistance=0.13, color="#ff0000",
+                          group="Interior", description="EN ISO 6946 / 10077-2 interior, Rsi 0.13"),
+        BoundaryCondition("Exterior, frame", temperature=0.0, resistance=0.04, color="#0000ff",
+                          group="Exterior", description="EN ISO 10077-2 exterior, Rse 0.04"),
+        BoundaryCondition("Exterior, normal", temperature=0.0, resistance=0.04, color="#00a0ff",
+                          group="Exterior", description="EN ISO 6946 exterior, Rse 0.04"),
+        BoundaryCondition(SYMMETRY, kind="adiabatic", color="#323232", group="Special",
+                          description="Symmetry plane or model cut: no heat flow"),
+        BoundaryCondition("Source", kind="flux", heat_flux=0.0, color="#ff4040", group="Special",
+                          description="Heat source/sink: fixed heat flux into the section (W/m²)"),
+    ]
+
+
 def default_boundary_conditions() -> dict:
-    bcs = [
-        BoundaryCondition("Adiabatic", kind="adiabatic", color="#808080",
+    bcs = flixo_boundary_conditions() + [
+        BoundaryCondition("Adiabatic", kind="adiabatic", color="#808080", group="Special",
                           description="No heat flow (symmetry or cut plane)"),
         BoundaryCondition("Interior, horizontal flow (Rsi 0.13)", temperature=20.0, resistance=0.13,
                           color="#e04030", description="EN ISO 6946 interior, walls"),
@@ -147,7 +172,31 @@ def default_boundary_conditions() -> dict:
         BoundaryCondition("Ground contact (10 C, R 0)", kind="temperature", temperature=10.0,
                           color="#806040", description="Fixed temperature"),
     ]
+    for b in bcs[len(flixo_boundary_conditions()) + 1:]:
+        b.group = "Additional"
     return {b.name: b for b in bcs}
+
+
+def ensure_flixo_bcs(project) -> None:
+    """Give a project Flixo's standard conditions (Interior/Exterior frame and normal, Symmetry, Source)
+    and treat an imported Flixo "Interior, frame" as the Window Frame type."""
+    for b in project.boundary_conditions.values():
+        flixo_type(b)
+    for b in flixo_boundary_conditions():
+        project.boundary_conditions.setdefault(b.name, b)
+
+
+def flixo_type(bc) -> None:
+    """Flixo files store "Interior, frame" as a plain condition: give it the Window Frame type."""
+    if bc.bc_type or bc.kind != "robin":
+        return
+    n = bc.name.lower()
+    if n.startswith("interior") and "frame" in n and "reduced" not in n and "normal" not in n \
+            and abs(bc.resistance - 0.13) < 0.005:
+        bc.bc_type = "window_frame"
+        bc.resistance_reduced = 0.20
+        bc.reduced_distance = 30.0
+        bc.group = bc.group or "Interior"
 
 
 def load_library_file(path) -> dict:

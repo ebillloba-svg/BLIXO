@@ -127,14 +127,43 @@ class BoundaryDialog(QDialog):
         self.flux = _spin(b.heat_flux, -1e6, 1e6, 2, 1, "W/m²")
         self.desc = QLineEdit(b.description)
         self.color = ColorButton(b.color)
+        self.convection = QComboBox()
+        self.convection.addItem("Fixed (from R)", "fixed")
+        self.convection.addItem("Natural convection, vertical surface (ISO 15099)", "natural")
+        self.convection.setCurrentIndex(max(0, self.convection.findData(b.convection)))
+        self.height = _spin(b.height, 0.05, 20, 2, 0.1, "m")
+        self.radiation = QCheckBox("Add radiation to the surroundings (NFRC 100 / ISO 15099; R is then "
+                                   "convection only)")
+        self.radiation.setChecked(b.radiation)
+        self.bc_type = QComboBox()
+        self.bc_type.addItem("Normal", "")
+        self.bc_type.addItem("Window Frame (EN ISO 10077-2: reduced R near the frame)", "window_frame")
+        self.bc_type.addItem("NFRC interior (frame convection + natural convection on glazing)", "nfrc_interior")
+        self.bc_type.setCurrentIndex(max(0, self.bc_type.findData(b.bc_type)))
+        self.res_red = _spin(b.resistance_reduced, 0, 100, 4, 0.01, "m²·K/W")
+        self.red_dist = _spin(b.reduced_distance, 0, 1000, 1, 1, "mm")
+        self.group = QComboBox()
+        for g in ("Interior", "Exterior", "Special", "Additional"):
+            self.group.addItem(g, g)
+        self.group.insertItem(0, "Automatic", "")
+        self.group.setCurrentIndex(max(0, self.group.findData(b.group)))
         f.addRow("Name", self.name)
         f.addRow("Type", self.kind)
         f.addRow("Temperature", self.temp)
         f.addRow("Surface resistance R", self.res)
+        f.addRow("Convection", self.convection)
+        f.addRow("Surface height", self.height)
+        f.addRow("", self.radiation)
+        f.addRow("Condition type", self.bc_type)
+        f.addRow("Reduced resistance R (near the frame)", self.res_red)
+        f.addRow("Reduced zone on the glazing", self.red_dist)
+        f.addRow("Folder", self.group)
         f.addRow("Heat flux q (into section)", self.flux)
         f.addRow("Description", self.desc)
         f.addRow("Colour", self.color)
         self.kind.currentIndexChanged.connect(self._update)
+        self.convection.currentIndexChanged.connect(self._update)
+        self.bc_type.currentIndexChanged.connect(self._update)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
@@ -146,13 +175,26 @@ class BoundaryDialog(QDialog):
     def _update(self):
         k = self.kind.currentData()
         self.temp.setEnabled(k in ("robin", "temperature"))
-        self.res.setEnabled(k == "robin")
+        natural = self.convection.currentData() == "natural"
+        self.res.setEnabled(k == "robin" and not natural)
         self.flux.setEnabled(k == "flux")
+        self.convection.setEnabled(k == "robin")
+        self.height.setEnabled(k == "robin" and natural)
+        self.radiation.setEnabled(k == "robin")
+        self.bc_type.setEnabled(k == "robin")
+        wf = k == "robin" and self.bc_type.currentData() == "window_frame"
+        self.res_red.setEnabled(wf)
+        self.red_dist.setEnabled(wf)
 
     def boundary(self) -> BoundaryCondition:
         return replace(self._orig, name=self.name.text().strip() or "Condition", kind=self.kind.currentData(),
                        temperature=self.temp.value(), resistance=self.res.value(),
-                       heat_flux=self.flux.value(), description=self.desc.text(), color=self.color.color)
+                       heat_flux=self.flux.value(), description=self.desc.text(), color=self.color.color,
+                       radiation=self.radiation.isChecked(), convection=self.convection.currentData(),
+                       height=self.height.value(),
+                       bc_type=self.bc_type.currentData() if self.kind.currentData() == "robin" else "",
+                       resistance_reduced=self.res_red.value(), reduced_distance=self.red_dist.value(),
+                       group=self.group.currentData())
 
 
 class SettingsDialog(QDialog):
@@ -179,9 +221,15 @@ class SettingsDialog(QDialog):
         self.max_nodes.setValue(s.max_nodes)
         self.dt = _spin(project.delta_t or 0, 0, 1000, 2, 1, "K")
         self.dt.setSpecialValueText("from boundary conditions")
+        from ..standards import STANDARDS
+        self.standard = QComboBox()
+        for k, v in STANDARDS.items():
+            self.standard.addItem(v, k)
+        self.standard.setCurrentIndex(max(0, self.standard.findData(project.standard)))
         f.addRow("Project name", self.name)
         f.addRow("Author", self.author)
         f.addRow("Description", self.desc)
+        f.addRow("Calculation standard", self.standard)
         f.addRow("Maximum element size", self.max_size)
         f.addRow("Minimum angle", self.min_angle)
         f.addRow("", self.adaptive)
@@ -204,3 +252,5 @@ class SettingsDialog(QDialog):
                                     adaptive=self.adaptive.isChecked(), max_iterations=self.iters.value(),
                                     tolerance=self.tol.value() / 100, max_nodes=self.max_nodes.value())
         project.delta_t = self.dt.value() or None
+        from ..standards import apply_standard
+        apply_standard(project, self.standard.currentData())

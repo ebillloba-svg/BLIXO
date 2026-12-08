@@ -74,12 +74,14 @@ def load_template(name) -> Project:
         t = Project.load(path)
     p = Project(materials=t.materials, boundary_conditions=t.boundary_conditions,
                 layer_materials=dict(t.layer_materials), mesh=t.mesh, psi_references=list(t.psi_references),
-                author=t.author)
+                author=t.author, standard=t.standard)
     for k, v in default_materials().items():
         if v.category == "Default":
             p.materials.setdefault(k, v)
     if "Adiabatic" not in p.boundary_conditions:
         p.boundary_conditions["Adiabatic"] = default_boundary_conditions()["Adiabatic"]
+    from .library import ensure_flixo_bcs
+    ensure_flixo_bcs(p)
     copy_layout(t, p)
     ensure_pages(p)
     return p
@@ -90,7 +92,8 @@ def save_template(project: Project, name: str) -> Path:
     d = user_template_dir()
     d.mkdir(parents=True, exist_ok=True)
     t = Project(name=name, materials=project.materials, boundary_conditions=project.boundary_conditions,
-                layer_materials=project.layer_materials, mesh=project.mesh, author=project.author)
+                layer_materials=project.layer_materials, mesh=project.mesh, author=project.author,
+                standard=project.standard)
     from .reports import copy_layout
     copy_layout(project, t)
     safe = "".join(ch for ch in name if ch not in '<>:"/\\|?*').strip() or "Template"

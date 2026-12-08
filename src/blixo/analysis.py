@@ -10,6 +10,7 @@ import numpy as np
 from . import cavity
 from .geometry import build_pslg, insert_points, region_polygons, scale_of, visible_regions
 from .mesh import Mesh, Mesher
+from .bcpoints import apply_points, effective_bc
 from .model import Project
 from .solver import FIXED_T_H, EdgeLoad, edge_heat_flow, error_indicator, gradients, solve
 
@@ -57,6 +58,14 @@ class Results:
     warnings: list = field(default_factory=list)
     equivalent_conductivity: dict = field(default_factory=dict)
     elapsed: float = 0.0
+    standard: str = "iso10077"
+    # per boundary edge of the mesh (aligned with mesh.boundary_edges): heat flow into the
+    # section (W/m), the assignment that owns it (-1 = none) and the region it belongs to
+    edge_flow: Optional[np.ndarray] = None
+    edge_owner: Optional[np.ndarray] = None
+    edge_region: Optional[np.ndarray] = None
+    # cavity region index -> (ΔT, T_mean) used for its equivalent conductivity
+    cavity_conditions: dict = field(default_factory=dict)
 
     @property
     def imbalance(self) -> float:
@@ -101,21 +110,36 @@ def heat_flow_axis(project: Project) -> str:
     return "y" if dy > dx else "x"
 
 
-def _region_conductivities(project: Project, polys, axes: Optional[dict] = None) -> tuple:
+def _region_conductivities(project: Project, polys, axes: Optional[dict] = None,
+                           conditions: Optional[dict] = None) -> tuple:
     """Conductivities per region. Air cavities take their thickness d along their own
-    heat flow axis (axes[idx], "x" or "y"); before the first solution the overall axis is used."""
+    heat flow axis (axes[idx], "x" or "y"); before the first solution the overall axis is used.
+
+    With the NFRC 100 standard the cavities use the ISO 15099 frame cavity model, with the
+    temperature difference and mean temperature of each cavity (conditions[idx] = (ΔT, T_m));
+    before the first solution THERM's defaults ΔT = 10 K and T_m = 10 °C are used."""
+    from .standards import is_nfrc
     kx, ky, eq = [], [], {}
     axis = heat_flow_axis(project)
     axes = axes or {}
+    conditions = conditions or {}
+    nfrc = is_nfrc(project)
     for idx, (r, p) in enumerate(zip(project.regions, polys)):
         m = project.materials[r.material]
         if m.kind == "cavity":
             x0, y0, x1, y1 = p.bounds
             along, across = (x1 - x0, y1 - y0) if axes.get(idx, axis) == "x" else (y1 - y0, x1 - x0)
-            lam = cavity.equivalent_conductivity(
-                along * 1e-3, across * 1e-3, p.area * 1e-6,
-                direction=m.cavity_direction, ventilation=m.cavity_ventilation,
-                eps1=m.emissivity, eps2=m.cavity_emissivity_2)
+            if nfrc:
+                dt, tm = conditions.get(idx, (10.0, 10.0))
+                lam = cavity.equivalent_conductivity_iso15099(
+                    along * 1e-3, across * 1e-3, p.area * 1e-6,
+                    direction=m.cavity_direction, ventilation=m.cavity_ventilation,
+                    eps1=m.emissivity, eps2=m.cavity_emissivity_2, delta_t=dt, t_mean_c=tm)
+            else:
+                lam = cavity.equivalent_conductivity(
+                    along * 1e-3, across * 1e-3, p.area * 1e-6,
+                    direction=m.cavity_direction, ventilation=m.cavity_ventilation,
+                    eps1=m.emissivity, eps2=m.cavity_emissivity_2)
             kx.append(lam)
             ky.append(lam)
             eq[idx] = lam
@@ -139,6 +163,61 @@ def cavity_axes(mesh: Mesh, T: np.ndarray, cavities) -> dict:
         mx, my = (area[sel] * gx[sel]).sum(), (area[sel] * gy[sel]).sum()
         out[idx] = "x" if abs(mx) > abs(my) else "y"
     return out
+
+
+def cavity_conditions(mesh: Mesh, T: np.ndarray, cavities, axes: dict) -> dict:
+    """(ΔT, T_mean) of each cavity region from the temperature field.
+
+    ΔT is the difference between the mean temperatures of the two faces normal to the cavity's
+    heat flow axis (nodes within 10 % of the extent from each face), T_mean the area-weighted mean."""
+    out = {}
+    P = mesh.nodes
+    for idx in cavities:
+        sel = mesh.tri_region == idx
+        if not sel.any():
+            continue
+        tris = mesh.triangles[sel]
+        nodes = np.unique(tris)
+        k = 0 if axes.get(idx, "x") == "x" else 1
+        c = P[nodes, k]
+        lo, hi = c.min(), c.max()
+        band = 0.1 * (hi - lo)
+        if hi - lo <= 0:
+            continue
+        t_lo = T[nodes[c <= lo + band]].mean()
+        t_hi = T[nodes[c >= hi - band]].mean()
+        tm = T[tris].mean()
+        out[idx] = (float(max(abs(t_hi - t_lo), 0.1)), float(tm))
+    return out
+
+
+def boundary_edge_regions(mesh: Mesh) -> np.ndarray:
+    """The region index of the triangle each boundary edge belongs to."""
+    T = mesh.triangles
+    e = np.sort(np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), axis=1)
+    reg = np.tile(mesh.tri_region, 3)
+    n = int(mesh.n_nodes)
+    key = e[:, 0].astype(np.int64) * n + e[:, 1]
+    order = np.argsort(key)
+    bk = np.sort(mesh.boundary_edges, axis=1)
+    bkey = bk[:, 0].astype(np.int64) * n + bk[:, 1]
+    pos = np.searchsorted(key[order], bkey)
+    pos = np.clip(pos, 0, len(order) - 1)
+    out = reg[order[pos]]
+    out[key[order[pos]] != bkey] = -1
+    return out
+
+
+def surface_h(bc, t_surface, emissivity) -> np.ndarray:
+    """Surface heat transfer coefficient of an NFRC-style condition per edge (convection + radiation)."""
+    t_surface = np.asarray(t_surface, float)
+    if bc.convection == "natural":
+        hc = cavity.natural_convection_h(t_surface, bc.temperature, bc.height or 1.0)
+    else:
+        hc = np.full(len(t_surface), bc.h)
+    if bc.radiation:
+        hc = hc + cavity.radiative_h(np.asarray(emissivity, float), t_surface, bc.temperature)
+    return hc
 
 
 def _edge_assignments(project: Project, mesh: Mesh, tol: float) -> np.ndarray:
@@ -167,6 +246,7 @@ def _on_segment(pts, p1, p2, tol):
 
 def analyse(project: Project, progress: Optional[Callable[[str, float], None]] = None) -> Results:
     t0 = time.time()
+    apply_points(project)
     problems = project.validate()
     if problems:
         raise ValueError("\n".join(problems))
@@ -185,7 +265,11 @@ def analyse(project: Project, progress: Optional[Callable[[str, float], None]] =
     mesher = Mesher(V, S, vis, max_size=settings.max_size or None, min_angle=settings.min_angle,
                     max_nodes=settings.max_nodes)
 
-    bc_by_asg = [project.boundary_conditions[a.bc] for a in project.assignments]
+    bc_by_asg = [effective_bc(project.boundary_conditions[a.bc], a.zone) for a in project.assignments]
+    emissivity_r = np.array([project.materials[r.material].emissivity for r in project.regions] + [0.9])
+    active_t = [bc.temperature for bc in bc_by_asg if bc.kind in ("robin", "temperature")]
+    t_mid = 0.5 * (max(active_t) + min(active_t)) if active_t else 0.0
+    conditions: dict = {}
     history = []
     q_prev = None
     iterations = settings.max_iterations if settings.adaptive else 1
@@ -198,17 +282,34 @@ def analyse(project: Project, progress: Optional[Callable[[str, float], None]] =
         kx = kx_r[mesh.tri_region]
         ky = ky_r[mesh.tri_region]
         owner = _edge_assignments(project, mesh, tol)
-        loads, load_asg = [], []
+        edge_region = boundary_edge_regions(mesh)
+        loads, load_asg, nonlinear = [], [], []
         for k, bc in enumerate(bc_by_asg):
             if bc.kind == "adiabatic":
                 continue
-            edges = mesh.boundary_edges[owner == k]
+            sel = owner == k
+            edges = mesh.boundary_edges[sel]
             h = FIXED_T_H if bc.kind == "temperature" else (bc.h if bc.kind == "robin" else 0.0)
             q = bc.heat_flux if bc.kind == "flux" else 0.0
+            if bc.nonlinear and len(edges):
+                eps = emissivity_r[edge_region[sel]]
+                # first guess of the surface temperature: a fifth of the way to the middle
+                h = surface_h(bc, np.full(len(edges), bc.temperature + 0.2 * (t_mid - bc.temperature)), eps)
+                nonlinear.append((len(loads), bc, eps))
             loads.append(EdgeLoad(edges, h, bc.temperature, q))
             load_asg.append(k)
         say(f"Solving (pass {it + 1}, {mesh.n_nodes} nodes)", 0.1 + 0.8 * it / max(iterations, 1))
         T = solve(mesh.nodes, mesh.triangles, kx, ky, loads)
+        # NFRC surfaces: convection and radiation depend on the surface temperature
+        for _ in range(30 if nonlinear else 0):
+            for li, bc, eps in nonlinear:
+                e = loads[li].edges
+                loads[li].h = surface_h(bc, 0.5 * (T[e[:, 0]] + T[e[:, 1]]), eps)
+            T_new = solve(mesh.nodes, mesh.triangles, kx, ky, loads)
+            change = float(np.abs(T_new - T).max())
+            T = T_new
+            if change < 1e-5:
+                break
         q_in = 0.0
         for ld in loads:
             qe, _ = edge_heat_flow(mesh.nodes, T, ld)
@@ -218,10 +319,17 @@ def analyse(project: Project, progress: Optional[Callable[[str, float], None]] =
                         "heat_flow": float(q_in), "error": rel})
         # each cavity's thickness follows its own heat flow direction (found from this solution)
         new_axes = cavity_axes(mesh, T, eq) if eq else {}
-        settled = new_axes == axes or it >= max(iterations, 1) + 2
+        settled = new_axes == axes
+        if eq and project.standard == "nfrc100":
+            # ISO 15099 cavities also follow their own ΔT and mean temperature
+            new_cond = cavity_conditions(mesh, T, eq, new_axes)
+            _, _, eq_new = _region_conductivities(project, vis, new_axes, new_cond)
+            settled = settled and all(abs(eq_new[i] - eq[i]) <= 0.002 * eq[i] for i in eq)
+            conditions = new_cond
+        settled = settled or it >= max(iterations, 1) + 2
         if not settled:
             axes = new_axes
-            kx_r, ky_r, eq = _region_conductivities(project, vis, axes)
+            kx_r, ky_r, eq = _region_conductivities(project, vis, axes, conditions)
         converged = (q_prev is not None and it >= 3 and rel < 0.05 and
                      abs(q_in - q_prev) <= settings.tolerance * max(abs(q_in), 1e-30))
         done = converged or it >= iterations - 1 or mesh.n_nodes > settings.max_nodes * 0.5
@@ -259,9 +367,11 @@ def analyse(project: Project, progress: Optional[Callable[[str, float], None]] =
                     t_mean=float((0.5 * (T[E[:, 0]] + T[E[:, 1]]) * L).sum() / L.sum()), t_inf=t_inf)
 
     asg_flow = np.zeros(len(project.assignments))
+    edge_flow = np.zeros(len(mesh.boundary_edges))
     for ld, k in zip(loads, load_asg):
         qe, _ = edge_heat_flow(mesh.nodes, T, ld)
         asg_flow[k] = qe.sum()
+        edge_flow[owner == k] = qe
 
     boundaries = {}
     for name in dict.fromkeys(a.bc for a in project.assignments):
@@ -304,6 +414,9 @@ def analyse(project: Project, progress: Optional[Callable[[str, float], None]] =
             f_rsi = (t_si_min - t_ext) / (t_int - t_ext) if t_int > t_ext else None
 
     warnings = list(mesh.warnings)
+    if project.standard == "nfrc100" and not any(bc.nonlinear for bc in bc_by_asg):
+        warnings.append("NFRC 100 is chosen but no NFRC boundary condition is assigned: assign the NFRC 100 "
+                        "interior and exterior conditions (21 °C / -18 °C, film coefficients with radiation).")
     if history and history[-1]["error"] > 0.1:
         warnings.append(f"Estimated discretisation error {history[-1]['error']:.1%} is above 10%.")
     res = Results(mesh=mesh, temperatures=T, flux=flux, conductivities=np.c_[kx, ky],
@@ -311,7 +424,8 @@ def analyse(project: Project, progress: Optional[Callable[[str, float], None]] =
                   t_interior=t_int, t_exterior=t_ext, delta_t=delta_t, l2d=l2d, psi=psi, f_rsi=f_rsi,
                   t_si_min=t_si_min, t_si_min_at=at, error_estimate=history[-1]["error"],
                   history=history, warnings=warnings, equivalent_conductivity=eq,
-                  elapsed=time.time() - t0)
+                  elapsed=time.time() - t0, standard=project.standard, edge_flow=edge_flow,
+                  edge_owner=owner, edge_region=edge_region, cavity_conditions=dict(conditions))
     if res.imbalance > 0.01:
         res.warnings.append(f"Heat balance error {res.imbalance:.2%}.")
     say("Done", 1.0)

@@ -52,7 +52,8 @@ def test_boundary_tool_assigns(app):
     w.canvas.assign_segment(0, w.canvas.current_bc)
     assert len(w.project.assignments) == 1
     w.canvas.assign_segment(0, None)  # back to adiabatic replaces it
-    assert len(w.project.assignments) == 1 and w.project.assignments[0].bc == "Adiabatic"
+    assert len(w.project.assignments) == 1
+    assert w.project.boundary_conditions[w.project.assignments[0].bc].kind == "adiabatic"
     w.dirty = False
     w.close()
 
@@ -198,3 +199,34 @@ def test_template_by_path_and_extra_folder(tmp_path):
         assert "Office standard" in list_templates()
     finally:
         set_template_dirs([])
+
+
+def test_switch_to_nfrc_standard(app, tmp_path):
+    from blixo.analysis import analyse
+    from blixo.gui.app import MainWindow
+    from blixo.gui.workflow_dialogs import UValueDialog
+    from blixo.frame import frame_u_value
+    from nfrc_fixture import nfrc_sill
+
+    w = MainWindow()
+    p = nfrc_sill("iso10077")
+    w.set_project(p)
+    assert w.actions["standard_iso10077"].isChecked()
+    w.actions["standard_nfrc100"].trigger()
+    assert w.project.standard == "nfrc100" and w.actions["standard_nfrc100"].isChecked()
+    assert "NFRC" in w.standard_label.text()
+    from blixo.standards import nfrc_interior_name
+    assert w.canvas.current_bc == nfrc_interior_name("aluminium")
+    w.undo()
+    assert w.project.standard == "iso10077" and w.actions["standard_iso10077"].isChecked()
+    w.redo()
+    res = analyse(w.project)
+    dlg = UValueDialog(w.project, lambda spec: frame_u_value(w.project, res, spec))
+    assert dlg.type.currentData() == "nfrc_frame"
+    assert "Uframe =" in dlg.result.text() and not dlg.panel.isEnabled()
+    dlg.type.setCurrentIndex(dlg.type.findData("nfrc_edge"))
+    assert "Uedge =" in dlg.result.text()
+    w.results.set_results(w.project, res)
+    assert "NFRC frame U-factor" in w.results.summary.toPlainText()
+    w.dirty = False
+    w.close()
