@@ -258,16 +258,19 @@ def _cmap_color(t):
 
 
 def _material_rows(ctx):
-    from shapely.geometry import Polygon
+    from ..geometry import region_polygons, visible_regions
     p = ctx.calc_project
     if p is None:
         return []
     rows = {}
+    vis = visible_regions(region_polygons(p))  # what the mesh sees: pieces under later domains don't count
     for i, r in enumerate(p.regions):
         m = p.materials.get(r.material)
         if m is None:
             continue
-        a = Polygon(r.as_tuples(), r.holes_as_tuples()).area
+        a = vis[i].area
+        if a < 1e-6:
+            continue
         row = rows.setdefault(r.material, {"m": m, "area": 0.0, "eq": []})
         row["area"] += a
         if ctx.res is not None and i in ctx.res.equivalent_conductivity:

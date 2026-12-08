@@ -7,3 +7,4 @@ dist/
 .venv/
 venv/
 *.pdf
+src/blixo/_build.py

@@ -1189,11 +1189,14 @@ class MainWindow(QMainWindow):
     def insert_glass_unit(self):
         from ..glazing import UnitError
         from .glass_library import InsertGlassDialog, glass_unit_regions
-        dlg = InsertGlassDialog(self, self.project.standard)
+        dlg = InsertGlassDialog(self, self.project.standard, len(self.canvas.selected))
         if dlg.exec() != QDialog.Accepted:
             return
         prm = dlg.params()
         if prm["unit"] is None:
+            return
+        if prm.get("replace"):
+            self._replace_with_glass(prm)
             return
         try:
             mats, regions = glass_unit_regions(prm, self.project.standard)
@@ -1206,6 +1209,59 @@ class MainWindow(QMainWindow):
             self.canvas.start_placing([(mats[m]["color"], pts) for m, pts in regions])
         else:
             self._place_glass(prm["x"], prm["y"])
+
+    def _replace_with_glass(self, prm):
+        """Replace each selected domain (a panel standing for the glazing) by the glass unit."""
+        from ..glassplace import covered_by, plan_replacement
+        from ..glazing import UnitError, performance
+        from ..model import Material
+        from .glass_library import glass_unit_regions
+        sel = sorted(set(self.canvas.selected))
+        try:
+            plans = [plan_replacement(self.project, i, prm["exterior"]) for i in sel]
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Insert glass unit", f"Could not read the selected domains:\n{e}")
+            return
+        thick = performance(prm["unit"], prm["lib"]).get("thickness") or 0
+        off = [f"{p.thickness:.2f} mm" for p in plans if abs(p.thickness - thick) > 0.05]
+        if off and QMessageBox.question(
+                self, "Insert glass unit",
+                f"The glass unit is {thick:g} mm thick, but the selected domain(s) are {', '.join(off)} thick. "
+                "The unit is placed on the exterior face, so it will not fill the panel exactly.\n\n"
+                "Replace anyway?") != QMessageBox.Yes:
+            return
+        shapes = []
+        try:
+            for p in plans:
+                q = dict(prm, length=p.length, orientation=p.orientation, exterior=p.exterior, edge=p.edge)
+                mats, regions = glass_unit_regions(q, self.project.standard)
+                shapes.append((p, mats, regions))
+        except UnitError as e:
+            QMessageBox.warning(self, "Insert glass unit", str(e))
+            return
+        gone = set(sel)
+        for i in sel:
+            gone.update(covered_by(self.project, i, self.project.regions[i].material))
+        for i in sorted(gone, reverse=True):
+            del self.project.regions[i]
+        name = prm["unit"]["name"]
+        first = len(self.project.regions)
+        for p, mats, regions in shapes:
+            for mname, d in mats.items():
+                if mname not in self.project.materials:
+                    self.project.add_material(Material(mname, d["conductivity"], category=d["category"],
+                                                       color=d["color"], emissivity=d["emissivity"],
+                                                       source="Glass library"))
+            for mname, pts in regions:
+                self.project.add_region(mname, [(p.x + px, p.y + py) for px, py in pts], name=name)
+        self.canvas.selected = list(range(first, len(self.project.regions)))
+        self.canvas.invalidate_faces()
+        self.commit("Replace with glass unit")
+        guessed = sorted({g for p in plans for g in p.guessed})
+        note = f" Taken from the dialog: {', '.join(guessed)}." if guessed else ""
+        self.statusBar().showMessage(
+            f"Replaced {len(gone)} domain(s) with the glass unit {name} "
+            f"({', '.join(f'{p.length:.1f} mm' for p in plans)}).{note}", 12000)
 
     def _place_glass(self, x, y):
         if not self._pending_glass:

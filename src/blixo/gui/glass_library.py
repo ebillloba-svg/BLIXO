@@ -835,7 +835,7 @@ def report_glass_from_unit(unit: dict, lib: dict, standard: str, name: str) -> d
 
 # --------------------------------------------------------------------------- Insert → Glass unit
 class InsertGlassDialog(QDialog):
-    def __init__(self, parent=None, standard="iso10077"):
+    def __init__(self, parent=None, standard="iso10077", n_selected=0):
         super().__init__(parent)
         self.setWindowTitle("Insert glass unit")
         self.lib = gz.load_library()
@@ -901,6 +901,10 @@ class InsertGlassDialog(QDialog):
         self._g2 = QButtonGroup(self)
         self._g2.addButton(self.click)
         self._g2.addButton(self.typed)
+        self.replace = QRadioButton(f"Replace the {n_selected} selected domain(s): the unit takes their place, "
+                                    "length, exterior side and spacer end")
+        self._g2.addButton(self.replace)
+        self.replace.setVisible(n_selected > 0)
         self.click.setChecked(True)
         xy = QHBoxLayout()
         self.x, self.y = QDoubleSpinBox(), QDoubleSpinBox()
@@ -910,6 +914,7 @@ class InsertGlassDialog(QDialog):
             xy.addWidget(s)
         f.addRow("Position", self.click)
         f.addRow(self.typed, xy)
+        f.addRow("", self.replace)
         lay.addLayout(f)
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText("Insert")
@@ -920,6 +925,48 @@ class InsertGlassDialog(QDialog):
         self.real.toggled.connect(self._info)
         self._orient(0)
         self._info()
+        self._load_settings(st, n_selected)
+
+    def _load_settings(self, st, n_selected):
+        def num(key, w):
+            try:
+                v = st.value(key)
+                if v is not None:
+                    w.setValue(float(v))
+            except (TypeError, ValueError):
+                pass
+        num("insert_glass/length", self.length)
+        num("insert_glass/x", self.x)
+        num("insert_glass/y", self.y)
+        try:
+            self.orient.setCurrentIndex(int(st.value("insert_glass/orientation", 0)))
+        except (TypeError, ValueError):
+            pass
+        for key, w in (("insert_glass/exterior", self.ext), ("insert_glass/edge", self.edge),
+                       ("insert_glass/seal", self.seal)):
+            v = st.value(key)
+            if v and w.findText(str(v)) >= 0:
+                w.setCurrentText(str(v))
+        num("insert_glass/seal_depth", self.seal_d)
+        mode = st.value("insert_glass/position", "click")
+        if n_selected > 0:
+            self.replace.setChecked(True)
+        elif mode == "typed":
+            self.typed.setChecked(True)
+
+    def _save_settings(self):
+        st = QSettings("Blixo", "Blixo")
+        st.setValue("insert_glass/unit", self.unit.currentText())
+        st.setValue("insert_glass/length", self.length.value())
+        st.setValue("insert_glass/orientation", self.orient.currentIndex())
+        st.setValue("insert_glass/exterior", self.ext.currentText())
+        st.setValue("insert_glass/edge", self.edge.currentText())
+        st.setValue("insert_glass/seal", self.seal.currentText())
+        st.setValue("insert_glass/seal_depth", self.seal_d.value())
+        st.setValue("insert_glass/x", self.x.value())
+        st.setValue("insert_glass/y", self.y.value())
+        if not self.replace.isChecked():
+            st.setValue("insert_glass/position", "typed" if self.typed.isChecked() else "click")
 
     def _orient(self, i):
         self.ext.clear()
@@ -964,8 +1011,8 @@ class InsertGlassDialog(QDialog):
         self._info()
 
     def params(self) -> dict:
-        QSettings("Blixo", "Blixo").setValue("insert_glass/unit", self.unit.currentText())
-        return {"unit": self.current_unit(), "lib": self.lib, "panel": self.panel.isChecked(),
+        self._save_settings()
+        return {"replace": self.replace.isChecked(), "unit": self.current_unit(), "lib": self.lib, "panel": self.panel.isChecked(),
                 "length": self.length.value(), "spacer": self.spacer.currentText(),
                 "spacer_height": self.sp_h.value(), "seal": self.seal.currentText(),
                 "seal_depth": self.seal_d.value(),
